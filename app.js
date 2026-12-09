@@ -80,8 +80,6 @@ function setStatus(text, meta = "", tone = "") {
 function owner() { return $("gh-owner").value.trim() || "d31v0r"; }
 function repo() { return $("gh-repo").value.trim() || "A-Project-Distribution"; }
 function branch() { return $("gh-branch").value.trim() || "main"; }
-function localDistribution() { return $("local-distribution").value.trim(); }
-function localLauncher() { return $("local-launcher").value.trim(); }
 
 function rawBase() {
   return `https://raw.githubusercontent.com/${owner()}/${repo()}/${branch()}`;
@@ -152,8 +150,6 @@ function saveDraft() {
     owner: owner(),
     repo: repo(),
     branch: branch(),
-    localDistribution: localDistribution(),
-    localLauncher: localLauncher(),
     catalog: state.catalog,
     manifests: state.manifests,
     sources: state.sources,
@@ -175,8 +171,6 @@ function loadDraft() {
     if (payload.owner) $("gh-owner").value = payload.owner;
     if (payload.repo) $("gh-repo").value = payload.repo;
     if (payload.branch) $("gh-branch").value = payload.branch;
-    if (payload.localDistribution) $("local-distribution").value = payload.localDistribution;
-    if (payload.localLauncher) $("local-launcher").value = payload.localLauncher;
     if (payload.filesRoot) $("files-root").value = payload.filesRoot;
     state.catalog = normalizeCatalog(payload.catalog || emptyCatalog());
     state.manifests = payload.manifests || Object.create(null);
@@ -847,12 +841,10 @@ function generatePublishCmd() {
 function generatePublishScript() {
   const ghOwner = JSON.stringify(owner());
   const ghRepo = JSON.stringify(repo());
-  const distHint = JSON.stringify(localDistribution());
-  const launcherHint = JSON.stringify(localLauncher());
+  const ghBranch = JSON.stringify(branch());
+  const launcherRepo = JSON.stringify("A-Project-Launcher");
   return [
     "param(",
-    "  [string]$DistributionPath = \"\",",
-    "  [string]$LauncherPath = \"\",",
     "  [switch]$SkipPush",
     ")",
     "",
@@ -863,68 +855,42 @@ function generatePublishScript() {
     '$DraftRoot = Join-Path $PackRoot "pack"',
     '$AssetsRoot = Join-Path $PackRoot "upload-to-release"',
     '$WorkRoot = Join-Path $PackRoot "_work"',
+    '$DistributionPath = Join-Path $PackRoot "_repos\\distribution"',
+    '$LauncherPath = Join-Path $PackRoot "_repos\\launcher"',
     `$GhOwner = ${ghOwner}`,
     `$GhRepo = ${ghRepo}`,
-    `$PreferredDistribution = ${distHint}`,
-    `$PreferredLauncher = ${launcherHint}`,
+    `$GhBranch = ${ghBranch}`,
+    `$LauncherRepo = ${launcherRepo}`,
     "",
     "function Write-Info([string]$Message) { Write-Host $Message -ForegroundColor Cyan }",
     "function Write-Ok([string]$Message) { Write-Host $Message -ForegroundColor Green }",
     "",
-    "function Get-PublishPathConfig {",
-    '  $configPath = Join-Path $PackRoot "publish-paths.json"',
-    "  if (-not (Test-Path -LiteralPath $configPath)) { return $null }",
-    "  return Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json",
-    "}",
-    "function Add-PathCandidate($List, [string]$Value) {",
-    "  if ([string]::IsNullOrWhiteSpace($Value)) { return }",
-    "  $List.Add($Value.Trim()) | Out-Null",
-    "}",
-    "function Resolve-DistributionPath([string]$Explicit, [string]$Preferred) {",
-    '  $candidates = New-Object System.Collections.Generic.List[string]',
-    "  Add-PathCandidate $candidates $Explicit",
-    "  Add-PathCandidate $candidates $Preferred",
-    "  Add-PathCandidate $candidates ([Environment]::GetEnvironmentVariable('APROJECT_DISTRIBUTION_PATH'))",
-    "  $config = Get-PublishPathConfig",
-    "  if ($config -and $config.distribution) { Add-PathCandidate $candidates ([string]$config.distribution) }",
-    "  foreach ($root in @($PackRoot, (Split-Path -Parent $PackRoot), (Join-Path $HOME 'Github'), (Join-Path $HOME 'Documents\\GitHub'), (Join-Path $HOME 'source\\repos'), 'D:\\Github', 'C:\\Github')) {",
-    "    if ([string]::IsNullOrWhiteSpace($root)) { continue }",
-    "    Add-PathCandidate $candidates (Join-Path $root 'A-Project-Distribution')",
+    "function Ensure-GitRepo([string]$TargetPath, [string]$OwnerName, [string]$RepoName, [string]$BranchName) {",
+    '  $repoUrl = "https://github.com/{0}/{1}.git" -f $OwnerName, $RepoName',
+    "  if (-not (Test-Path -LiteralPath (Join-Path $TargetPath '.git'))) {",
+    '    Write-Info ("Cloning {0}/{1} into this pack folder..." -f $OwnerName, $RepoName)',
+    "    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $TargetPath) | Out-Null",
+    "    if (Test-Path -LiteralPath $TargetPath) { Remove-Item -LiteralPath $TargetPath -Recurse -Force }",
+    "    git clone --branch $BranchName --single-branch --depth 1 $repoUrl $TargetPath",
+    "    if ($LASTEXITCODE -ne 0) { throw ('git clone failed: ' + $repoUrl) }",
+    "  } else {",
+    '    Write-Info ("Updating {0}/{1}..." -f $OwnerName, $RepoName)',
+    "    git -C $TargetPath fetch origin $BranchName",
+    "    if ($LASTEXITCODE -ne 0) { throw ('git fetch failed for ' + $TargetPath) }",
+    "    git -C $TargetPath checkout $BranchName",
+    "    git -C $TargetPath reset --hard ('origin/' + $BranchName)",
+    "    if ($LASTEXITCODE -ne 0) { throw ('git reset failed for ' + $TargetPath) }",
     "  }",
-    "  foreach ($candidate in $candidates) {",
-    "    try {",
-    "      $full = [IO.Path]::GetFullPath($candidate)",
-    '      if ((Test-Path -LiteralPath (Join-Path $full "catalog")) -or (Test-Path -LiteralPath (Join-Path $full ".git"))) { return $full }',
-    "    } catch { }",
-    "  }",
-    '  throw "Could not find A-Project-Distribution. Pass -DistributionPath, set APROJECT_DISTRIBUTION_PATH, fill Admin local path, or create publish-paths.json next to publish.cmd."',
-    "}",
-    "function Resolve-LauncherPath([string]$Explicit, [string]$Preferred) {",
-    '  $candidates = New-Object System.Collections.Generic.List[string]',
-    "  Add-PathCandidate $candidates $Explicit",
-    "  Add-PathCandidate $candidates $Preferred",
-    "  Add-PathCandidate $candidates ([Environment]::GetEnvironmentVariable('APROJECT_LAUNCHER_PATH'))",
-    "  $config = Get-PublishPathConfig",
-    "  if ($config -and $config.launcher) { Add-PathCandidate $candidates ([string]$config.launcher) }",
-    "  foreach ($root in @($PackRoot, (Split-Path -Parent $PackRoot), (Join-Path $HOME 'Github'), (Join-Path $HOME 'Documents\\GitHub'), (Join-Path $HOME 'source\\repos'), 'D:\\Github', 'C:\\Github')) {",
-    "    if ([string]::IsNullOrWhiteSpace($root)) { continue }",
-    "    Add-PathCandidate $candidates (Join-Path $root 'A-Project-Launcher')",
-    "  }",
-    "  foreach ($candidate in $candidates) {",
-    "    try {",
-    "      $full = [IO.Path]::GetFullPath($candidate)",
-    '      if (Test-Path -LiteralPath (Join-Path $full "tools\\sign-distribution.ps1")) { return $full }',
-    "    } catch { }",
-    "  }",
-    '  throw "Could not find A-Project-Launcher. Pass -LauncherPath, set APROJECT_LAUNCHER_PATH, fill Admin local path, or create publish-paths.json next to publish.cmd."',
     "}",
     "",
     'if (-not (Test-Path -LiteralPath $DraftRoot)) { throw "Missing pack/ folder next to script: $DraftRoot" }',
-    "$DistributionPath = Resolve-DistributionPath -Explicit $DistributionPath -Preferred $PreferredDistribution",
-    "$LauncherPath = Resolve-LauncherPath -Explicit $LauncherPath -Preferred $PreferredLauncher",
-    'Write-Info ("Pack:          {0}" -f $PackRoot)',
-    'Write-Info ("Distribution:  {0}" -f $DistributionPath)',
-    'Write-Info ("Launcher:      {0}" -f $LauncherPath)',
+    "if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is required' }",
+    "",
+    "Ensure-GitRepo -TargetPath $DistributionPath -OwnerName $GhOwner -RepoName $GhRepo -BranchName $GhBranch",
+    "Ensure-GitRepo -TargetPath $LauncherPath -OwnerName $GhOwner -RepoName $LauncherRepo -BranchName 'main'",
+    'Write-Info ("Pack:         {0}" -f $PackRoot)',
+    'Write-Info ("Distribution: {0}" -f $DistributionPath)',
+    'Write-Info ("Launcher:     {0}" -f $LauncherPath)',
     "",
     "New-Item -ItemType Directory -Force -Path $WorkRoot | Out-Null",
     '$catalogPath = Join-Path $DraftRoot "catalog\\index.json"',
@@ -1028,7 +994,7 @@ function generatePublishScript() {
     "  Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $destManifests $_.Name) -Force",
     "}",
     "",
-    'Write-Info "Signing distribution..."',
+    'Write-Info "Signing inside pack folder..."',
     '& (Join-Path $LauncherPath "tools\\sign-distribution.ps1") -DistributionPath $DistributionPath',
     "",
     "Push-Location $DistributionPath",
@@ -1068,7 +1034,7 @@ function generatePublishScript() {
     "}",
     "",
     "Remove-Item -LiteralPath $WorkRoot -Recurse -Force -ErrorAction SilentlyContinue",
-    'Write-Ok "Done."',
+    'Write-Ok "Done. All work stayed under this pack folder (_repos)."',
     "",
   ].join("\r\n");
 }
@@ -1103,28 +1069,19 @@ async function exportPack() {
 
   zip.file("publish.ps1", `\uFEFF${generatePublishScript()}`);
   zip.file("publish.cmd", generatePublishCmd());
-  const pathsConfig = {
-    distribution: localDistribution() || null,
-    launcher: localLauncher() || null,
-  };
-  zip.file("publish-paths.json", `${JSON.stringify(pathsConfig, null, 2)}\n`);
   zip.file("README.txt", [
     "A-Project Admin publish pack",
     "",
     "1) Распакуй ZIP целиком (publish.cmd рядом с pack/).",
-    "2) Запусти publish.cmd двойным кликом или:",
-    "   .\\publish.cmd",
+    "2) Запусти publish.cmd — всё делается В ЭТОЙ папке.",
     "",
-    "Пути к клонам Distribution/Launcher:",
-    "  - поля в Admin (попадают в publish-paths.json)",
-    "  - или publish-paths.json рядом с publish.cmd",
-    "  - или env APROJECT_DISTRIBUTION_PATH / APROJECT_LAUNCHER_PATH",
-    "  - или автопоиск в ..\\, %USERPROFILE%\\Github, D:\\Github, C:\\Github",
-    "  - или явно:",
-    "    .\\publish.cmd -DistributionPath C:\\path\\A-Project-Distribution -LauncherPath C:\\path\\A-Project-Launcher",
+    "Скрипт сам клонирует Distribution и Launcher в _repos\\ внутри pack.",
+    "Никакие D:\\Github пути не нужны и не ищутся.",
     "",
-    "publish.cmd сам обходит ExecutionPolicy (Bypass).",
+    "Нужны: git, ключ подписи в %USERPROFILE%\\.aproject\\,",
+    "и gh только если есть локальные файлы для Release.",
     "",
+    "  .\\publish.cmd",
     "  .\\publish.cmd -SkipPush",
     "",
   ].join("\n"));
@@ -1178,9 +1135,6 @@ function wireUi() {
       refreshAllUrls();
       saveDraft();
     });
-  });
-  ["local-distribution", "local-launcher"].forEach((id) => {
-    $(id).addEventListener("change", saveDraft);
   });
 
   [

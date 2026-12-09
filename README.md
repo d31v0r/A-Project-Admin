@@ -16,23 +16,10 @@ The site **never publishes** to GitHub. There is no backend and no token in the 
 3. Search Modrinth → **Add**. JAR stays on Modrinth CDN; Admin only stores the URL.
 4. Optionally drop local configs / custom JARs (those go to GitHub Releases).
 5. **2. Download publish pack**.
-6. Unzip and run **`publish.cmd`** (double-click or from a terminal). Do **not** run bare `.\publish.ps1` — Windows ExecutionPolicy blocks it. The `.cmd` wrapper starts PowerShell with `-ExecutionPolicy Bypass` for this run only (does not change system policy).
+6. Unzip and run **`publish.cmd`** from that folder. Everything happens **inside the pack folder** — no hunting for `D:\Github\...`.
 
 ```bat
 .\publish.cmd
-```
-
-Defaults assume:
-
-```text
-D:\Github\A-Project-Distribution
-D:\Github\A-Project-Launcher
-```
-
-Override if needed:
-
-```bat
-.\publish.cmd -DistributionPath D:\Github\A-Project-Distribution -LauncherPath D:\Github\A-Project-Launcher
 ```
 
 Dry-run commit without push:
@@ -43,14 +30,13 @@ Dry-run commit without push:
 
 ### What `publish.ps1` does (via `publish.cmd`)
 
-1. Reads `pack/catalog` + `pack/manifests` + `pack/sources.json`.
-2. For each Modrinth CDN URL: downloads the JAR once, writes **SHA-256** into the manifest (launcher still requires sha256; Modrinth API only exposes sha1/sha512).
-3. For local assets under `upload-to-release/<tag>/`: creates/uploads a GitHub Release via `gh`, sets Release URLs + hashes.
-4. Copies final JSON into the Distribution clone.
-5. Runs `tools/sign-distribution.ps1` from the Launcher clone.
-6. `git add` of specific JSON/`.sig` paths → commit → `git push` (unless `-SkipPush`).
+1. Clones Distribution + Launcher into `_repos\` **inside the pack folder** (or updates them).
+2. Reads `pack/catalog` + manifests + `sources.json`, hashes Modrinth JARs.
+3. Uploads local Release assets with `gh` if any.
+4. Copies JSON into `_repos\distribution`, signs with Launcher tools from `_repos\launcher`.
+5. Commits JSON + `.sig` and pushes (unless `-SkipPush`).
 
-Requirements: Windows PowerShell 5.1+ (or pwsh), `git`, local Distribution + Launcher clones with the Distribution signing key already set up. `gh` is required **only** if the pack contains local (non-Modrinth) assets.
+Requirements: Windows PowerShell 5.1+, `git`, signing key in `%USERPROFILE%\.aproject\`, Rust toolchain available for the first Launcher sign-tool build. `gh` only if the pack has local (non-Modrinth) assets.
 
 ## Pack layout
 
