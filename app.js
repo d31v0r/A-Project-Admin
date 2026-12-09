@@ -935,6 +935,7 @@ function generatePublishScript() {
     "  }",
     "",
     "  $manifestJson = ($manifest | ConvertTo-Json -Depth 20)",
+    '  $manifestJson = $manifestJson -replace "`r`n", "`n" -replace "`r", "`n"',
     '  if (-not $manifestJson.EndsWith("`n")) { $manifestJson += "`n" }',
     "  $utf8NoBom = New-Object System.Text.UTF8Encoding $false",
     "  [IO.File]::WriteAllText($manifestPath, $manifestJson, $utf8NoBom)",
