@@ -1,0 +1,12 @@
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/
+node_modules/
+dist/
+.env
+.env.*
+*.private
+*.pem
+*.key

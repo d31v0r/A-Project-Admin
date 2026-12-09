@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>A-Project Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <strong>A-Project Admin</strong>
+        <span>каталог · манифесты · экспорт</span>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="ghost" id="btn-import">Импорт</button>
+        <button type="button" class="ghost" id="btn-validate">Проверить</button>
+        <button type="button" class="ghost" id="btn-save-draft">Черновик</button>
+        <button type="button" class="primary" id="btn-export">Скачать ZIP</button>
+      </div>
+    </header>
+
+    <section class="source-bar" aria-label="Источник Distribution">
+      <label>
+        <span>Owner</span>
+        <input id="dist-owner" type="text" spellcheck="false" value="d31v0r">
+      </label>
+      <label>
+        <span>Repo</span>
+        <input id="dist-repo" type="text" spellcheck="false" value="A-Project-Distribution">
+      </label>
+      <label>
+        <span>Branch</span>
+        <input id="dist-branch" type="text" spellcheck="false" value="main">
+      </label>
+      <label class="grow">
+        <span>Catalog URL</span>
+        <input id="catalog-url" type="url" spellcheck="false">
+      </label>
+      <p class="hint" id="source-hint">Подпись здесь не делается. После ZIP — `sign-distribution.ps1` в репо лаунчера.</p>
+    </section>
+
+    <div class="workspace">
+      <aside class="builds-pane">
+        <div class="pane-head">
+          <h2>Сборки</h2>
+          <button type="button" class="ghost compact" id="btn-add-build">+ Сборка</button>
+        </div>
+        <ul class="build-list" id="build-list"></ul>
+      </aside>
+
+      <main class="editor-pane" id="editor-pane">
+        <p class="empty-state" id="empty-state">Импортируй каталог или создай первую сборку.</p>
+
+        <div id="editor" hidden>
+          <section class="card">
+            <div class="card-head">
+              <h2>Каталог</h2>
+              <button type="button" class="danger ghost compact" id="btn-delete-build">Удалить сборку</button>
+            </div>
+            <div class="grid-2">
+              <label><span>ID</span><input id="build-id" type="text" spellcheck="false"></label>
+              <label><span>Версия сборки</span><input id="build-version" type="text" spellcheck="false"></label>
+              <label class="full"><span>Название</span><input id="build-name" type="text"></label>
+              <label class="full"><span>Описание</span><textarea id="build-description" rows="2"></textarea></label>
+              <label><span>Minecraft</span><input id="build-mc" type="text" spellcheck="false"></label>
+              <label><span>Forge</span><input id="build-forge" type="text" spellcheck="false"></label>
+              <label class="full"><span>manifest_url</span><input id="build-manifest-url" type="url" spellcheck="false"></label>
+              <label class="checkbox"><input id="build-recommended" type="checkbox"><span>Рекомендуемая</span></label>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2>Манифест</h2>
+              <div class="inline-actions">
+                <button type="button" class="ghost compact" id="btn-sync-from-catalog">Синхронизировать с каталогом</button>
+                <button type="button" class="ghost compact" id="btn-add-file">+ Файл</button>
+              </div>
+            </div>
+            <div class="grid-2">
+              <label><span>Java major</span><input id="manifest-java" type="number" min="8" max="25" step="1" value="17"></label>
+              <label><span>Loader type</span><input id="manifest-loader-type" type="text" value="forge" spellcheck="false"></label>
+            </div>
+
+            <div class="dropzone" id="dropzone">
+              <strong>Перетащи файлы сюда</strong>
+              <span>Считаем SHA-256 в браузере. URL и path подставляются как черновик — поправь под свой хост.</span>
+              <input id="file-picker" type="file" multiple hidden>
+              <button type="button" class="ghost compact" id="btn-pick-files">Выбрать файлы</button>
+            </div>
+
+            <div class="files-toolbar">
+              <label>
+                <span>Базовый URL для новых файлов</span>
+                <input id="files-base-url" type="url" spellcheck="false" placeholder="https://github.com/.../releases/download/tag/ или https://cdn.example/">
+              </label>
+              <label>
+                <span>Корень пути</span>
+                <select id="files-root">
+                  <option value="mods">mods/</option>
+                  <option value="config">config/</option>
+                  <option value="resourcepacks">resourcepacks/</option>
+                  <option value="shaderpacks">shaderpacks/</option>
+                  <option value="defaultconfigs">defaultconfigs/</option>
+                  <option value="scripts">scripts/</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="table-wrap">
+              <table class="files-table">
+                <thead>
+                  <tr>
+                    <th>path</th>
+                    <th>url (любой HTTPS)</th>
+                    <th>sha256</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="files-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <footer class="status-bar">
+      <span id="status-text">Готово</span>
+      <span id="status-meta"></span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+</body>
+</html>
