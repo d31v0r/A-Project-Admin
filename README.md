@@ -30,8 +30,8 @@
 
 ## Pages
 
-Settings → Pages → Source: **GitHub Actions**.
-URL: `https://<user>.github.io/A-Project-Admin/`.
+Settings → Pages → Source: **Deploy from a branch** → `main` / `/ (root)`.
+URL: `https://d31v0r.github.io/A-Project-Admin/`.
 
 ## Важно
 
