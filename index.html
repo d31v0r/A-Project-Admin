@@ -17,123 +17,131 @@
     <header class="topbar">
       <div class="brand">
         <strong>A-Project Admin</strong>
-        <span>только локальный редактор · без публикации</span>
+        <span>кинул файлы → скачал пакет → сам залил на GitHub</span>
       </div>
       <div class="topbar-actions">
-        <button type="button" class="ghost" id="btn-import" title="Только чтение публичного raw JSON">Загрузить с GitHub</button>
-        <button type="button" class="ghost" id="btn-validate">Проверить</button>
-        <button type="button" class="ghost" id="btn-save-draft" title="Сохранить в localStorage этого браузера">Черновик</button>
-        <button type="button" class="primary" id="btn-export" title="Скачать JSON на диск. На GitHub ничего не отправляется">Скачать ZIP</button>
+        <button type="button" class="ghost" id="btn-load">1. Загрузить текущее</button>
+        <button type="button" class="primary" id="btn-pack">2. Скачать пакет</button>
       </div>
     </header>
 
     <p class="security-banner" role="note">
-      Сайт <strong>не пишет</strong> в Distribution и не хранит ключи.
-      Загрузил → поправил → скачал ZIP → подписал и залил на GitHub <strong>сам</strong>.
+      Сайт <strong>ничего не публикует</strong>. Ссылки на файлы собираются сами под GitHub Releases.
+      Ты только заливаешь скачанный пакет и подписываешь JSON локально.
     </p>
 
-    <section class="source-bar" aria-label="Источник Distribution">
-      <label>
-        <span>Owner</span>
-        <input id="dist-owner" type="text" spellcheck="false" value="d31v0r">
-      </label>
-      <label>
-        <span>Repo</span>
-        <input id="dist-repo" type="text" spellcheck="false" value="A-Project-Distribution">
-      </label>
-      <label>
-        <span>Branch</span>
-        <input id="dist-branch" type="text" spellcheck="false" value="main">
-      </label>
-      <label class="grow">
-        <span>Catalog URL (только чтение)</span>
-        <input id="catalog-url" type="url" spellcheck="false">
-      </label>
-      <p class="hint" id="source-hint">Импорт = GET публичных JSON. Экспорт = файл на диск. Подпись и push — только у тебя локально.</p>
+    <section class="setup-card" aria-label="Настройки репозитория">
+      <div class="setup-grid">
+        <label>
+          <span>GitHub owner</span>
+          <input id="gh-owner" type="text" spellcheck="false" value="d31v0r">
+        </label>
+        <label>
+          <span>Репозиторий Distribution</span>
+          <input id="gh-repo" type="text" spellcheck="false" value="A-Project-Distribution">
+        </label>
+        <label>
+          <span>Ветка JSON</span>
+          <input id="gh-branch" type="text" spellcheck="false" value="main">
+        </label>
+      </div>
+      <p class="hint">Файлы модов уйдут в Release вида <code id="release-preview">main-1.0.0</code>. JSON — в ветку репозитория.</p>
     </section>
 
     <div class="workspace">
       <aside class="builds-pane">
         <div class="pane-head">
           <h2>Сборки</h2>
-          <button type="button" class="ghost compact" id="btn-add-build">+ Сборка</button>
+          <button type="button" class="ghost compact" id="btn-add-build">+ Новая</button>
         </div>
         <ul class="build-list" id="build-list"></ul>
       </aside>
 
-      <main class="editor-pane" id="editor-pane">
-        <p class="empty-state" id="empty-state">Импортируй каталог или создай первую сборку.</p>
+      <main class="editor-pane">
+        <p class="empty-state" id="empty-state">Нажми «Загрузить текущее» или создай сборку.</p>
 
         <div id="editor" hidden>
           <section class="card">
             <div class="card-head">
-              <h2>Каталог</h2>
-              <button type="button" class="danger ghost compact" id="btn-delete-build">Удалить сборку</button>
+              <h2>Сборка</h2>
+              <button type="button" class="danger ghost compact" id="btn-delete-build">Удалить</button>
             </div>
-            <div class="grid-2">
-              <label><span>ID</span><input id="build-id" type="text" spellcheck="false"></label>
-              <label><span>Версия сборки</span><input id="build-version" type="text" spellcheck="false"></label>
-              <label class="full"><span>Название</span><input id="build-name" type="text"></label>
-              <label class="full"><span>Описание</span><textarea id="build-description" rows="2"></textarea></label>
-              <label><span>Minecraft</span><input id="build-mc" type="text" spellcheck="false"></label>
-              <label><span>Forge</span><input id="build-forge" type="text" spellcheck="false"></label>
-              <label class="full"><span>manifest_url</span><input id="build-manifest-url" type="url" spellcheck="false"></label>
-              <label class="checkbox"><input id="build-recommended" type="checkbox"><span>Рекомендуемая</span></label>
+            <div class="simple-grid">
+              <label>
+                <span>Название</span>
+                <input id="build-name" type="text" placeholder="Основная сборка">
+              </label>
+              <label>
+                <span>Короткий ID</span>
+                <input id="build-id" type="text" spellcheck="false" placeholder="main">
+              </label>
+              <label>
+                <span>Версия</span>
+                <input id="build-version" type="text" spellcheck="false" placeholder="1.0.0">
+              </label>
+              <label>
+                <span>Minecraft</span>
+                <input id="build-mc" type="text" spellcheck="false" value="1.20.1">
+              </label>
+              <label>
+                <span>Forge</span>
+                <input id="build-forge" type="text" spellcheck="false" value="47.4.29">
+              </label>
+              <label class="checkbox">
+                <input id="build-recommended" type="checkbox">
+                <span>Показывать первой</span>
+              </label>
+              <label class="full">
+                <span>Описание</span>
+                <input id="build-description" type="text" placeholder="Коротко для игрока">
+              </label>
             </div>
           </section>
 
           <section class="card">
             <div class="card-head">
-              <h2>Манифест</h2>
-              <div class="inline-actions">
-                <button type="button" class="ghost compact" id="btn-sync-from-catalog">Синхронизировать с каталогом</button>
-                <button type="button" class="ghost compact" id="btn-add-file">+ Файл</button>
-              </div>
-            </div>
-            <div class="grid-2">
-              <label><span>Java major</span><input id="manifest-java" type="number" min="8" max="25" step="1" value="17"></label>
-              <label><span>Loader type</span><input id="manifest-loader-type" type="text" value="forge" spellcheck="false"></label>
-            </div>
-
-            <div class="dropzone" id="dropzone">
-              <strong>Перетащи файлы сюда</strong>
-              <span>Считаем SHA-256 в браузере. URL и path подставляются как черновик — поправь под свой хост.</span>
-              <input id="file-picker" type="file" multiple hidden>
-              <button type="button" class="ghost compact" id="btn-pick-files">Выбрать файлы</button>
-            </div>
-
-            <div class="files-toolbar">
-              <label>
-                <span>Базовый URL для новых файлов</span>
-                <input id="files-base-url" type="url" spellcheck="false" placeholder="https://github.com/.../releases/download/tag/ или https://cdn.example/">
-              </label>
-              <label>
-                <span>Корень пути</span>
+              <h2>Файлы сборки</h2>
+              <label class="folder-pick">
+                <span>Куда класть</span>
                 <select id="files-root">
-                  <option value="mods">mods/</option>
-                  <option value="config">config/</option>
-                  <option value="resourcepacks">resourcepacks/</option>
-                  <option value="shaderpacks">shaderpacks/</option>
-                  <option value="defaultconfigs">defaultconfigs/</option>
-                  <option value="scripts">scripts/</option>
+                  <option value="mods">mods</option>
+                  <option value="config">config</option>
+                  <option value="resourcepacks">resourcepacks</option>
+                  <option value="shaderpacks">shaderpacks</option>
+                  <option value="defaultconfigs">defaultconfigs</option>
+                  <option value="scripts">scripts</option>
                 </select>
               </label>
             </div>
 
-            <div class="table-wrap">
-              <table class="files-table">
-                <thead>
-                  <tr>
-                    <th>path</th>
-                    <th>url (любой HTTPS)</th>
-                    <th>sha256</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody id="files-body"></tbody>
-              </table>
+            <div class="dropzone" id="dropzone">
+              <strong>Перетащи моды и конфиги сюда</strong>
+              <span>Хэш и ссылка на Release проставятся сами. Руками CDN писать не нужно.</span>
+              <input id="file-picker" type="file" multiple hidden>
+              <button type="button" class="ghost compact" id="btn-pick-files">Выбрать файлы</button>
             </div>
+
+            <ul class="file-cards" id="file-cards"></ul>
+            <p class="empty-files" id="empty-files">Пока пусто — добавь файлы сверху.</p>
           </section>
+
+          <details class="advanced">
+            <summary>Дополнительно</summary>
+            <div class="simple-grid">
+              <label>
+                <span>Java</span>
+                <input id="manifest-java" type="number" min="8" max="25" value="17">
+              </label>
+              <label>
+                <span>Loader</span>
+                <input id="manifest-loader-type" type="text" value="forge" spellcheck="false">
+              </label>
+              <label class="full">
+                <span>manifest_url (обычно не трогай)</span>
+                <input id="build-manifest-url" type="url" spellcheck="false">
+              </label>
+            </div>
+          </details>
         </div>
       </main>
     </div>

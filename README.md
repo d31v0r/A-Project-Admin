@@ -1,42 +1,37 @@
 # A-Project Admin
 
-Статический **офлайн-редактор** каталога и манифестов Distribution.
-Сайт **ничего не публикует** в GitHub и не имеет доступа к сборкам.
+Простой офлайн-редактор сборок. Сайт **ничего не публикует** на GitHub.
 
-## Модель безопасности
+## Как пользоваться
 
-| Делает сайт | Не делает сайт |
-|-------------|----------------|
-| Читает публичный raw JSON (импорт) | Запись в Distribution / Releases |
-| Правит данные только в браузере | Хранение private keys |
-| Считает SHA-256 локальных файлов | Подпись Ed25519 |
-| Отдаёт ZIP на скачивание | Любой API / backend / токены |
+1. Открой сайт → при необходимости нажми **«1. Загрузить текущее»**.
+2. Выбери сборку (или создай новую).
+3. Перетащи моды/конфиги в зону загрузки.
+4. Нажми **«2. Скачать пакет»**.
 
-Случайный посетитель может потыкать UI у себя в браузере и скачать свой ZIP — но **не может** изменить твой Distribution, пока ты сам не закоммитишь подписанные файлы с своей машины.
+В ZIP будет:
+- `distribution/` — `catalog/index.json` и `manifests/*.json`
+- `upload-to-release/<tag>/` — сами файлы для GitHub Release
+- `КАК-ЗАЛИТЬ.txt` — короткая инструкция
 
-## Рабочий цикл
+Ссылки на файлы собираются сами:
 
-1. Открыть Pages / `index.html`.
-2. «Загрузить с GitHub» — подтянуть текущий каталог + манифесты (только чтение).
-3. Поправить сборки, перетащить файлы для SHA-256, проставить любые HTTPS URL.
-4. «Скачать ZIP» → `catalog/` + `manifests/` **без** `.sig`.
-5. Локально подписать:
+`https://github.com/<owner>/<repo>/releases/download/<id>-<version>/<filename>`
+
+## Дальше у себя
+
+1. Создай Release с тегом как имя папки в `upload-to-release/`.
+2. Залей файлы из этой папки в assets релиза.
+3. Скопируй `distribution/` в клон Distribution.
+4. Подпиши локально:
 
 ```powershell
 .\tools\sign-distribution.ps1 -DistributionPath D:\Github\A-Project-Distribution
 ```
 
-6. Сам закоммитить JSON + `.sig` в `A-Project-Distribution` и при необходимости залить бинарники в Releases/CDN.
+5. `git commit` + `git push` JSON вместе с `.sig`.
 
 ## Pages
 
-Settings → Pages → Source: **Deploy from a branch** → `main` / `/ (root)`.
-
-- `https://d31v0r.github.io/A-Project-Admin/`
-- `https://codexdev.ru/A-Project-Admin/` (если custom domain на Pages)
-
-## Важно
-
-- Private key Distribution / updater **никогда** не класть в этот репозиторий и на Pages.
-- News в админке нет.
-- Черновик — только `localStorage` этого браузера.
+- https://d31v0r.github.io/A-Project-Admin/
+- https://codexdev.ru/A-Project-Admin/

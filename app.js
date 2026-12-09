@@ -1,10 +1,11 @@
-const DRAFT_KEY = "a-project-admin-draft-v1";
+const DRAFT_KEY = "a-project-admin-draft-v2";
 const ALLOWED_ROOTS = ["mods", "config", "resourcepacks", "shaderpacks", "defaultconfigs", "scripts"];
 
 const state = {
   catalog: emptyCatalog(),
   manifests: Object.create(null),
   selectedId: "",
+  blobs: Object.create(null),
 };
 
 const $ = (id) => {
@@ -41,7 +42,7 @@ function toast(message, isError = false) {
   node.textContent = message;
   node.classList.toggle("error", isError);
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => { node.hidden = true; }, 3800);
+  toastTimer = window.setTimeout(() => { node.hidden = true; }, 4200);
 }
 
 function setStatus(text, meta = "", tone = "") {
@@ -51,11 +52,12 @@ function setStatus(text, meta = "", tone = "") {
   $("status-meta").textContent = meta;
 }
 
+function owner() { return $("gh-owner").value.trim() || "d31v0r"; }
+function repo() { return $("gh-repo").value.trim() || "A-Project-Distribution"; }
+function branch() { return $("gh-branch").value.trim() || "main"; }
+
 function rawBase() {
-  const owner = $("dist-owner").value.trim();
-  const repo = $("dist-repo").value.trim();
-  const branch = $("dist-branch").value.trim() || "main";
-  return `https://raw.githubusercontent.com/${owner}/${repo}/${branch}`;
+  return `https://raw.githubusercontent.com/${owner()}/${repo()}/${branch()}`;
 }
 
 function defaultCatalogUrl() {
@@ -66,9 +68,20 @@ function defaultManifestUrl(buildId) {
   return `${rawBase()}/manifests/${buildId}.json`;
 }
 
-function syncCatalogUrlField() {
-  const field = $("catalog-url");
-  if (!field.dataset.touched) field.value = defaultCatalogUrl();
+function releaseTag(build) {
+  const id = (build?.id || "build").trim() || "build";
+  const version = (build?.version || "1.0.0").trim() || "1.0.0";
+  return `${id}-${version}`;
+}
+
+function releaseFileUrl(build, filename) {
+  const safeName = encodeURIComponent(filename).replace(/%2F/gi, "/");
+  return `https://github.com/${owner()}/${repo()}/releases/download/${releaseTag(build)}/${safeName}`;
+}
+
+function updateReleasePreview() {
+  const build = selectedBuild();
+  $("release-preview").textContent = build ? releaseTag(build) : "main-1.0.0";
 }
 
 function ensureManifest(buildId) {
@@ -83,21 +96,24 @@ function selectedBuild() {
   return state.catalog.builds.find((entry) => entry.id === state.selectedId) || null;
 }
 
+function blobKey(buildId, path) {
+  return `${buildId}::${path}`;
+}
+
 function saveDraft() {
+  flushEditorToState();
   const payload = {
-    owner: $("dist-owner").value.trim(),
-    repo: $("dist-repo").value.trim(),
-    branch: $("dist-branch").value.trim(),
-    catalogUrl: $("catalog-url").value.trim(),
+    owner: owner(),
+    repo: repo(),
+    branch: branch(),
     catalog: state.catalog,
     manifests: state.manifests,
     selectedId: state.selectedId,
-    filesBaseUrl: $("files-base-url").value.trim(),
     filesRoot: $("files-root").value,
   };
   localStorage.setItem(DRAFT_KEY, JSON.stringify(payload));
   setStatus("Черновик сохранён", new Date().toLocaleTimeString("ru-RU"), "ok");
-  toast("Черновик сохранён в localStorage");
+  toast("Черновик сохранён в этом браузере");
 }
 
 function loadDraft() {
@@ -105,15 +121,9 @@ function loadDraft() {
   if (!raw) return false;
   try {
     const payload = JSON.parse(raw);
-    if (payload.owner) $("dist-owner").value = payload.owner;
-    if (payload.repo) $("dist-repo").value = payload.repo;
-    if (payload.branch) $("dist-branch").value = payload.branch;
-    syncCatalogUrlField();
-    if (payload.catalogUrl) {
-      $("catalog-url").value = payload.catalogUrl;
-      $("catalog-url").dataset.touched = "1";
-    }
-    if (payload.filesBaseUrl) $("files-base-url").value = payload.filesBaseUrl;
+    if (payload.owner) $("gh-owner").value = payload.owner;
+    if (payload.repo) $("gh-repo").value = payload.repo;
+    if (payload.branch) $("gh-branch").value = payload.branch;
     if (payload.filesRoot) $("files-root").value = payload.filesRoot;
     state.catalog = payload.catalog || emptyCatalog();
     state.manifests = payload.manifests || Object.create(null);
@@ -134,10 +144,12 @@ function renderBuildList() {
     const title = document.createElement("strong");
     title.textContent = build.name || build.id || "без имени";
     const meta = document.createElement("span");
+    const files = state.manifests[build.id]?.files?.length || 0;
     meta.textContent = [
       build.id,
       build.version ? `v${build.version}` : null,
-      build.recommended ? "рекоменд." : null,
+      `${files} файлов`,
+      build.recommended ? "главная" : null,
     ].filter(Boolean).join(" · ");
     row.append(title, meta);
     row.addEventListener("click", () => {
@@ -149,55 +161,67 @@ function renderBuildList() {
   }
 }
 
+function formatBytes(size) {
+  if (!Number.isFinite(size)) return "";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} КБ`;
+  return `${(size / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
 function renderFiles() {
-  const body = $("files-body");
-  body.replaceChildren();
-  const manifest = ensureManifest(state.selectedId);
-  manifest.files.forEach((file, index) => {
-    const row = document.createElement("tr");
+  const list = $("file-cards");
+  const empty = $("empty-files");
+  list.replaceChildren();
+  const build = selectedBuild();
+  if (!build) return;
+  const manifest = ensureManifest(build.id);
 
-    const pathCell = document.createElement("td");
-    pathCell.className = "col-path";
-    const pathInput = document.createElement("input");
-    pathInput.value = file.path || "";
-    pathInput.spellcheck = false;
-    pathInput.addEventListener("input", () => { file.path = pathInput.value.trim(); });
-    pathCell.append(pathInput);
+  if (!manifest.files.length) {
+    empty.hidden = false;
+    return;
+  }
+  empty.hidden = true;
 
-    const urlCell = document.createElement("td");
-    urlCell.className = "col-url";
-    const urlInput = document.createElement("input");
-    urlInput.type = "url";
-    urlInput.value = file.url || "";
-    urlInput.spellcheck = false;
-    urlInput.placeholder = "https://…";
-    urlInput.addEventListener("input", () => { file.url = urlInput.value.trim(); });
-    urlCell.append(urlInput);
+  for (const [index, file] of manifest.files.entries()) {
+    const card = document.createElement("li");
+    card.className = "file-card";
 
-    const shaCell = document.createElement("td");
-    shaCell.className = "col-sha";
-    const shaInput = document.createElement("input");
-    shaInput.value = file.sha256 || "";
-    shaInput.spellcheck = false;
-    shaInput.placeholder = "64 hex";
-    shaInput.addEventListener("input", () => { file.sha256 = shaInput.value.trim().toLowerCase(); });
-    shaCell.append(shaInput);
+    const top = document.createElement("div");
+    top.className = "file-card-top";
 
-    const actions = document.createElement("td");
-    actions.className = "col-actions";
+    const title = document.createElement("strong");
+    title.textContent = (file.path || "").split("/").pop() || "файл";
+
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "ghost compact danger";
-    remove.textContent = "×";
+    remove.textContent = "Убрать";
     remove.addEventListener("click", () => {
+      const key = blobKey(build.id, file.path);
+      delete state.blobs[key];
       manifest.files.splice(index, 1);
       renderFiles();
+      renderBuildList();
     });
-    actions.append(remove);
+    top.append(title, remove);
 
-    row.append(pathCell, urlCell, shaCell, actions);
-    body.append(row);
-  });
+    const meta = document.createElement("div");
+    meta.className = "file-card-meta";
+    const root = (file.path || "").split("/")[0] || "mods";
+    const blob = state.blobs[blobKey(build.id, file.path)];
+    meta.textContent = [
+      root,
+      blob ? formatBytes(blob.size) : "из GitHub",
+      file.sha256 ? `SHA ${file.sha256.slice(0, 8)}…` : "нет хэша",
+    ].join(" · ");
+
+    const where = document.createElement("div");
+    where.className = "file-card-where";
+    where.textContent = `Release ${releaseTag(build)} → ${(file.path || "").split("/").pop()}`;
+
+    card.append(top, meta, where);
+    list.append(card);
+  }
 }
 
 function fillEditor() {
@@ -207,6 +231,7 @@ function fillEditor() {
   if (!build) {
     empty.hidden = false;
     editor.hidden = true;
+    updateReleasePreview();
     return;
   }
   empty.hidden = true;
@@ -217,12 +242,13 @@ function fillEditor() {
   $("build-version").value = build.version || "";
   $("build-name").value = build.name || "";
   $("build-description").value = build.description || "";
-  $("build-mc").value = build.minecraft_version || "";
-  $("build-forge").value = build.forge_version || "";
-  $("build-manifest-url").value = build.manifest_url || defaultManifestUrl(build.id);
+  $("build-mc").value = build.minecraft_version || "1.20.1";
+  $("build-forge").value = build.forge_version || "47.4.29";
   $("build-recommended").checked = Boolean(build.recommended);
+  $("build-manifest-url").value = build.manifest_url || defaultManifestUrl(build.id);
   $("manifest-java").value = String(manifest.java_major || 17);
   $("manifest-loader-type").value = manifest.loader?.type || "forge";
+  updateReleasePreview();
   renderFiles();
 }
 
@@ -230,22 +256,33 @@ function flushEditorToState() {
   const build = selectedBuild();
   if (!build) return;
   const oldId = build.id;
-  const nextId = $("build-id").value.trim();
+  const nextId = $("build-id").value.trim() || oldId;
   build.id = nextId;
-  build.version = $("build-version").value.trim();
-  build.name = $("build-name").value.trim();
+  build.version = $("build-version").value.trim() || "1.0.0";
+  build.name = $("build-name").value.trim() || nextId;
   build.description = $("build-description").value.trim();
-  build.minecraft_version = $("build-mc").value.trim();
-  build.forge_version = $("build-forge").value.trim();
+  build.minecraft_version = $("build-mc").value.trim() || "1.20.1";
+  build.forge_version = $("build-forge").value.trim() || "47.4.29";
   build.manifest_url = $("build-manifest-url").value.trim() || defaultManifestUrl(nextId);
   build.recommended = $("build-recommended").checked;
 
   const manifest = ensureManifest(oldId);
   if (oldId !== nextId) {
+    const nextBlobs = Object.create(null);
+    for (const [key, blob] of Object.entries(state.blobs)) {
+      if (key.startsWith(`${oldId}::`)) {
+        nextBlobs[`${nextId}::${key.slice(oldId.length + 2)}`] = blob;
+      } else {
+        nextBlobs[key] = blob;
+      }
+    }
+    state.blobs = nextBlobs;
     delete state.manifests[oldId];
     state.manifests[nextId] = manifest;
     state.selectedId = nextId;
   }
+
+  manifest.schema_version = 1;
   manifest.id = nextId;
   manifest.name = build.name;
   manifest.version = build.version;
@@ -255,7 +292,26 @@ function flushEditorToState() {
     version: build.forge_version,
   };
   manifest.java_major = Number($("manifest-java").value) || 17;
-  manifest.schema_version = 1;
+
+  for (const file of manifest.files) {
+    const filename = (file.path || "").split("/").pop();
+    if (filename) file.url = releaseFileUrl(build, filename);
+  }
+}
+
+function refreshAllUrls() {
+  flushEditorToState();
+  for (const build of state.catalog.builds) {
+    build.manifest_url = defaultManifestUrl(build.id);
+    const manifest = ensureManifest(build.id);
+    for (const file of manifest.files) {
+      const filename = (file.path || "").split("/").pop();
+      if (filename) file.url = releaseFileUrl(build, filename);
+    }
+  }
+  fillEditor();
+  renderBuildList();
+  updateReleasePreview();
 }
 
 function renderAll() {
@@ -263,22 +319,20 @@ function renderAll() {
   fillEditor();
   const count = state.catalog.builds.length;
   const files = state.selectedId ? (state.manifests[state.selectedId]?.files?.length || 0) : 0;
-  $("status-meta").textContent = count
-    ? `сборок: ${count}${state.selectedId ? ` · файлов в манифесте: ${files}` : ""}`
-    : "";
+  $("status-meta").textContent = count ? `сборок: ${count}${state.selectedId ? ` · файлов: ${files}` : ""}` : "";
 }
 
 function addBuild() {
   flushEditorToState();
   let index = state.catalog.builds.length + 1;
-  let id = `build${index}`;
+  let id = index === 1 ? "main" : `build${index}`;
   while (state.catalog.builds.some((entry) => entry.id === id)) {
     index += 1;
     id = `build${index}`;
   }
   const build = {
     id,
-    name: `Сборка ${index}`,
+    name: index === 1 ? "Основная сборка" : `Сборка ${index}`,
     description: "",
     version: "1.0.0",
     minecraft_version: "1.20.1",
@@ -297,53 +351,18 @@ function deleteBuild() {
   if (!state.selectedId) return;
   if (!window.confirm(`Удалить сборку ${state.selectedId}?`)) return;
   const id = state.selectedId;
+  for (const key of Object.keys(state.blobs)) {
+    if (key.startsWith(`${id}::`)) delete state.blobs[key];
+  }
   state.catalog.builds = state.catalog.builds.filter((entry) => entry.id !== id);
   delete state.manifests[id];
   state.selectedId = state.catalog.builds[0]?.id || "";
   renderAll();
 }
 
-function syncManifestFromCatalog() {
-  flushEditorToState();
-  const build = selectedBuild();
-  if (!build) return;
-  const manifest = ensureManifest(build.id);
-  manifest.id = build.id;
-  manifest.name = build.name;
-  manifest.version = build.version;
-  manifest.minecraft_version = build.minecraft_version;
-  manifest.loader = {
-    type: $("manifest-loader-type").value.trim() || "forge",
-    version: build.forge_version,
-  };
-  fillEditor();
-  toast("Поля манифеста синхронизированы с каталогом");
-}
-
-function addEmptyFile() {
-  flushEditorToState();
-  const manifest = ensureManifest(state.selectedId);
-  const root = $("files-root").value;
-  manifest.files.push({
-    path: root === "mods" ? "mods/example.jar" : `${root}/example`,
-    url: "",
-    sha256: "",
-  });
-  renderFiles();
-}
-
-function joinUrl(base, filename) {
-  const trimmed = (base || "").trim();
-  if (!trimmed) return "";
-  if (trimmed.endsWith("/")) return trimmed + filename;
-  return `${trimmed}/${filename}`;
-}
-
 function suggestPath(filename, root) {
   const safe = filename.replace(/\\/g, "/").split("/").pop();
-  if (root === "mods" && !safe.toLowerCase().endsWith(".jar")) {
-    return `mods/${safe}.jar`;
-  }
+  if (root === "mods" && !safe.toLowerCase().endsWith(".jar")) return `mods/${safe}.jar`;
   return `${root}/${safe}`;
 }
 
@@ -354,36 +373,45 @@ async function sha256Hex(buffer) {
 
 async function ingestLocalFiles(fileList) {
   flushEditorToState();
-  if (!state.selectedId) {
-    toast("Сначала выбери сборку", true);
+  const build = selectedBuild();
+  if (!build) {
+    toast("Сначала выбери или создай сборку", true);
     return;
   }
-  const manifest = ensureManifest(state.selectedId);
+  const manifest = ensureManifest(build.id);
   const root = $("files-root").value;
-  const baseUrl = $("files-base-url").value.trim();
+  setStatus("Считаем хэши…", `${fileList.length}`);
+
   for (const file of fileList) {
     const buffer = await file.arrayBuffer();
     const hash = await sha256Hex(buffer);
     const path = suggestPath(file.name, root);
-    const url = joinUrl(baseUrl, file.name);
-    const existing = manifest.files.find((entry) => entry.path === path || entry.sha256 === hash);
+    const filename = path.split("/").pop();
+    const url = releaseFileUrl(build, filename);
+    const existing = manifest.files.find((entry) => entry.path === path);
     if (existing) {
-      existing.path = path;
       existing.sha256 = hash;
-      if (url) existing.url = url;
+      existing.url = url;
     } else {
       manifest.files.push({ path, url, sha256: hash });
     }
+    state.blobs[blobKey(build.id, path)] = {
+      name: filename,
+      size: file.size,
+      buffer,
+    };
   }
+
   renderFiles();
-  setStatus("SHA-256 посчитан", `${fileList.length} файл(ов)`, "ok");
-  toast(`Добавлено/обновлено файлов: ${fileList.length}`);
+  renderBuildList();
+  updateReleasePreview();
+  setStatus("Файлы добавлены", `${fileList.length}`, "ok");
+  toast(`Готово: ${fileList.length}. Ссылки на Release уже проставлены.`);
 }
 
 function isHttpsUrl(value) {
   try {
-    const url = new URL(value);
-    return url.protocol === "https:";
+    return new URL(value).protocol === "https:";
   } catch {
     return false;
   }
@@ -391,120 +419,95 @@ function isHttpsUrl(value) {
 
 function validateManagedPath(value) {
   if (!value || value.includes("\\") || value.includes(":") || value.startsWith("/")) {
-    return `Недопустимый path: ${value}`;
+    return `Плохой путь: ${value}`;
   }
   const parts = value.split("/");
   if (parts.length < 2 || parts.some((part) => !part || part === "." || part === "..")) {
-    return `path должен быть внутри разрешённой папки: ${value}`;
+    return `Путь должен быть внутри папки: ${value}`;
   }
   const root = parts[0].toLowerCase();
-  if (!ALLOWED_ROOTS.includes(root)) {
-    return `Корень path должен быть один из: ${ALLOWED_ROOTS.join(", ")}`;
-  }
-  if (root === "mods" && !value.toLowerCase().endsWith(".jar")) {
-    return `mods/* должен быть .jar: ${value}`;
-  }
+  if (!ALLOWED_ROOTS.includes(root)) return `Нельзя класть в ${root}/`;
+  if (root === "mods" && !value.toLowerCase().endsWith(".jar")) return `В mods/ нужен .jar`;
   return "";
 }
 
 function validateAll() {
   flushEditorToState();
+  refreshAllUrls();
   const problems = [];
-  if (state.catalog.schema_version !== 1) problems.push("catalog.schema_version должен быть 1");
-  if (!state.catalog.builds.length) problems.push("В каталоге нет сборок");
-  if (state.catalog.builds.length > 100) problems.push("Слишком много сборок (>100)");
+  if (!state.catalog.builds.length) problems.push("Нет ни одной сборки");
 
   const ids = new Set();
   for (const build of state.catalog.builds) {
     if (!build.id || build.id.length > 48 || !/^[A-Za-z0-9_-]+$/.test(build.id)) {
-      problems.push(`Некорректный ID сборки: ${build.id}`);
+      problems.push(`Странный ID: ${build.id}`);
     }
-    if (ids.has((build.id || "").toLowerCase())) problems.push(`Дубликат ID: ${build.id}`);
-    ids.add((build.id || "").toLowerCase());
-    if (!build.name?.trim()) problems.push(`Пустое имя у ${build.id}`);
-    if (!build.version?.trim()) problems.push(`Нет version у ${build.id}`);
-    if (!build.minecraft_version?.trim()) problems.push(`Нет minecraft_version у ${build.id}`);
-    if (!build.forge_version?.trim()) problems.push(`Нет forge_version у ${build.id}`);
-    if (!build.manifest_url?.trim() || !isHttpsUrl(build.manifest_url)) {
-      problems.push(`manifest_url должен быть HTTPS у ${build.id}`);
-    }
+    if (ids.has(build.id.toLowerCase())) problems.push(`Дубликат ID: ${build.id}`);
+    ids.add(build.id.toLowerCase());
+    if (!build.name?.trim()) problems.push(`Нет названия у ${build.id}`);
+    if (!build.version?.trim()) problems.push(`Нет версии у ${build.id}`);
 
     const manifest = state.manifests[build.id];
     if (!manifest) {
-      problems.push(`Нет манифеста для ${build.id}`);
+      problems.push(`Нет манифеста у ${build.id}`);
       continue;
     }
-    if (manifest.schema_version !== 1) problems.push(`manifest.schema_version у ${build.id} ≠ 1`);
-    if (manifest.id !== build.id) problems.push(`manifest.id ≠ catalog id у ${build.id}`);
-    if (manifest.version !== build.version) problems.push(`version каталога/манифеста расходится у ${build.id}`);
-    if (manifest.minecraft_version !== build.minecraft_version) {
-      problems.push(`minecraft_version расходится у ${build.id}`);
-    }
-    if ((manifest.loader?.version || "") !== build.forge_version) {
-      problems.push(`forge/loader.version расходится у ${build.id}`);
-    }
-    if (!manifest.files) continue;
-    if (manifest.files.length > 2000) problems.push(`Слишком много файлов у ${build.id}`);
+    if (!manifest.files.length) problems.push(`В сборке ${build.id} нет файлов`);
     const paths = new Set();
     for (const file of manifest.files) {
       const pathError = validateManagedPath(file.path || "");
       if (pathError) problems.push(`${build.id}: ${pathError}`);
-      if (paths.has((file.path || "").toLowerCase())) problems.push(`${build.id}: дубликат path ${file.path}`);
+      if (paths.has((file.path || "").toLowerCase())) problems.push(`${build.id}: повтор ${file.path}`);
       paths.add((file.path || "").toLowerCase());
-      if (!isHttpsUrl(file.url || "")) problems.push(`${build.id}: URL не HTTPS (${file.path})`);
-      if (!/^[0-9a-f]{64}$/.test(file.sha256 || "")) {
-        problems.push(`${build.id}: sha256 должен быть 64 hex (${file.path})`);
-      }
+      if (!isHttpsUrl(file.url || "")) problems.push(`${build.id}: нет HTTPS URL у ${file.path}`);
+      if (!/^[0-9a-f]{64}$/.test(file.sha256 || "")) problems.push(`${build.id}: нет SHA у ${file.path}`);
     }
   }
 
   if (problems.length) {
-    setStatus("Есть ошибки", `${problems.length}`, "bad");
-    toast(problems.slice(0, 3).join(" · ") + (problems.length > 3 ? ` · ещё ${problems.length - 3}` : ""), true);
-    console.warn("A-Project Admin validation", problems);
+    setStatus("Нужно поправить", `${problems.length}`, "bad");
+    toast(problems[0] + (problems.length > 1 ? ` (+${problems.length - 1})` : ""), true);
+    console.warn(problems);
     return problems;
   }
-  setStatus("Проверка ок", `${state.catalog.builds.length} сборок`, "ok");
-  toast("Проверка пройдена");
+  setStatus("Всё ок", `${state.catalog.builds.length} сборок`, "ok");
   return [];
 }
 
 async function fetchJson(url) {
   const response = await fetch(url, { cache: "no-store" });
-  if (!response.ok) throw new Error(`HTTP ${response.status} для ${url}`);
+  if (!response.ok) throw new Error(`Не удалось загрузить (${response.status})`);
   return response.json();
 }
 
 async function importFromRemote() {
   flushEditorToState();
-  const catalogUrl = $("catalog-url").value.trim() || defaultCatalogUrl();
-  setStatus("Импорт…", catalogUrl);
+  const catalogUrl = defaultCatalogUrl();
+  setStatus("Загрузка…", catalogUrl);
   try {
     const catalog = await fetchJson(catalogUrl);
-    if (!Array.isArray(catalog.builds)) throw new Error("В каталоге нет builds[]");
+    if (!Array.isArray(catalog.builds)) throw new Error("В каталоге нет списка сборок");
     const manifests = Object.create(null);
     for (const build of catalog.builds) {
       const manifestUrl = build.manifest_url || defaultManifestUrl(build.id);
       try {
         manifests[build.id] = await fetchJson(manifestUrl);
-      } catch (error) {
+      } catch {
         manifests[build.id] = emptyManifest(build);
-        console.warn(error);
-        toast(`Манифест ${build.id} не загрузился — создан черновик`, true);
+        toast(`Манифест ${build.id} не найден — будет новый`, true);
       }
     }
-    state.catalog = {
-      schema_version: catalog.schema_version || 1,
-      builds: catalog.builds,
-    };
+    state.catalog = { schema_version: 1, builds: catalog.builds };
     state.manifests = manifests;
+    state.blobs = Object.create(null);
     state.selectedId = catalog.builds[0]?.id || "";
+    refreshAllUrls();
     renderAll();
-    setStatus("Импорт готов", catalogUrl, "ok");
-    toast(`Импортировано сборок: ${catalog.builds.length}`);
+    setStatus("Загружено", `${catalog.builds.length} сборок`, "ok");
+    toast("Текущее состояние подтянуто с GitHub");
   } catch (error) {
-    setStatus("Импорт не удался", "", "bad");
-    toast(String(error), true);
+    setStatus("Не загрузилось", "", "bad");
+    toast(String(error.message || error), true);
   }
 }
 
@@ -512,65 +515,68 @@ function stableStringify(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-async function exportZip() {
+async function exportPack() {
   flushEditorToState();
+  refreshAllUrls();
   const problems = validateAll();
-  if (problems.length && !window.confirm("Есть ошибки валидации. Всё равно скачать ZIP?")) return;
+  if (problems.length) return;
   if (typeof JSZip === "undefined") {
-    toast("JSZip не загрузился", true);
+    toast("Не загрузился упаковщик ZIP", true);
     return;
   }
 
   const zip = new JSZip();
-  zip.file("catalog/index.json", stableStringify(state.catalog));
+  zip.file("distribution/catalog/index.json", stableStringify(state.catalog));
+
   for (const build of state.catalog.builds) {
     const manifest = ensureManifest(build.id);
-    zip.file(`manifests/${build.id}.json`, stableStringify(manifest));
+    zip.file(`distribution/manifests/${build.id}.json`, stableStringify(manifest));
+    const tag = releaseTag(build);
+    for (const file of manifest.files) {
+      const filename = file.path.split("/").pop();
+      const blob = state.blobs[blobKey(build.id, file.path)];
+      if (blob?.buffer) {
+        zip.file(`upload-to-release/${tag}/${filename}`, blob.buffer);
+      }
+    }
   }
-  zip.file(
-    "README-NEXT.txt",
-    [
-      "A-Project Admin ничего не публикует сама.",
-      "",
-      "1) Распакуй JSON в репозиторий A-Project-Distribution.",
-      "2) Залей бинарники модов/конфигов на HTTPS (Releases/CDN/свой хост).",
-      "3) Из репо лаунчера подпиши локально:",
-      "   .\\tools\\sign-distribution.ps1 -DistributionPath <path-to-distribution>",
-      "4) Закоммить JSON вместе с .sig своим git push.",
-      "",
-      "В ZIP нет .sig и нет ключей — так и задумано.",
-      "",
-    ].join("\n")
-  );
+
+  const steps = [
+    "A-Project Admin — что делать дальше",
+    "",
+    "Сайт сам ничего на GitHub не заливает.",
+    "",
+    "1) Создай GitHub Release в репозитории Distribution.",
+    "   Имя тега = имя папки внутри upload-to-release/ (например main-1.0.0).",
+    "2) Залей ВСЕ файлы из этой папки в assets релиза (как есть, без смены имён).",
+    "3) Скопируй папку distribution/ в локальный клон A-Project-Distribution.",
+    "4) Подпиши JSON из репозитория лаунчера:",
+    "   .\\tools\\sign-distribution.ps1 -DistributionPath <путь-к-Distribution>",
+    "5) Закоммить JSON + .sig и сделай git push.",
+    "",
+    "Ссылки в манифестах уже ведут на:",
+    `https://github.com/${owner()}/${repo()}/releases/download/<tag>/<filename>`,
+    "",
+  ];
+  zip.file("КАК-ЗАЛИТЬ.txt", steps.join("\n"));
 
   const blob = await zip.generateAsync({ type: "blob" });
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `a-project-distribution-${stamp}.zip`;
+  link.download = `a-project-pack-${stamp}.zip`;
   link.click();
   URL.revokeObjectURL(link.href);
-  setStatus("ZIP скачан", "без .sig", "ok");
-  toast("ZIP готов. Дальше локальная подпись.");
+  saveDraft();
+  setStatus("Пакет скачан", "JSON + файлы для Release", "ok");
+  toast("Скачан пакет. Дальше — Release и локальная подпись.");
 }
 
 function wireUi() {
-  syncCatalogUrlField();
-  ["dist-owner", "dist-repo", "dist-branch"].forEach((id) => {
-    $(id).addEventListener("input", syncCatalogUrlField);
-  });
-  $("catalog-url").addEventListener("input", () => {
-    $("catalog-url").dataset.touched = "1";
-  });
-
-  $("btn-import").addEventListener("click", () => void importFromRemote());
-  $("btn-validate").addEventListener("click", () => validateAll());
-  $("btn-save-draft").addEventListener("click", saveDraft);
-  $("btn-export").addEventListener("click", () => void exportZip());
+  $("btn-load").addEventListener("click", () => void importFromRemote());
+  $("btn-pack").addEventListener("click", () => void exportPack());
   $("btn-add-build").addEventListener("click", addBuild);
   $("btn-delete-build").addEventListener("click", deleteBuild);
-  $("btn-sync-from-catalog").addEventListener("click", syncManifestFromCatalog);
-  $("btn-add-file").addEventListener("click", addEmptyFile);
   $("btn-pick-files").addEventListener("click", () => $("file-picker").click());
   $("file-picker").addEventListener("change", () => {
     const files = [...($("file-picker").files || [])];
@@ -591,18 +597,28 @@ function wireUi() {
     if (files.length) void ingestLocalFiles(files);
   });
 
-  [
-    "build-id", "build-version", "build-name", "build-description",
-    "build-mc", "build-forge", "build-manifest-url", "build-recommended",
-    "manifest-java", "manifest-loader-type",
-  ].forEach((id) => {
-    const node = $(id);
-    const eventName = node.type === "checkbox" ? "change" : "change";
-    node.addEventListener(eventName, () => {
-      flushEditorToState();
-      renderBuildList();
+  ["gh-owner", "gh-repo", "gh-branch"].forEach((id) => {
+    $(id).addEventListener("change", () => {
+      refreshAllUrls();
+      saveDraft();
     });
   });
+
+  [
+    "build-id", "build-version", "build-name", "build-description",
+    "build-mc", "build-forge", "build-recommended",
+    "build-manifest-url", "manifest-java", "manifest-loader-type",
+  ].forEach((id) => {
+    const node = $(id);
+    node.addEventListener("change", () => {
+      flushEditorToState();
+      updateReleasePreview();
+      renderBuildList();
+      renderFiles();
+    });
+  });
+
+  window.addEventListener("beforeunload", saveDraft);
 }
 
 function boot() {
