@@ -50,7 +50,7 @@ Dry-run commit without push:
 5. Runs `tools/sign-distribution.ps1` from the Launcher clone.
 6. `git add` of specific JSON/`.sig` paths → commit → `git push` (unless `-SkipPush`).
 
-Requirements: PowerShell 7+, `git`, local Distribution + Launcher clones with the Distribution signing key already set up. `gh` is required **only** if the pack contains local (non-Modrinth) assets.
+Requirements: Windows PowerShell 5.1+ (or pwsh), `git`, local Distribution + Launcher clones with the Distribution signing key already set up. `gh` is required **only** if the pack contains local (non-Modrinth) assets.
 
 ## Pack layout
 
