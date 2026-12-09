@@ -31,7 +31,9 @@
 ## Pages
 
 Settings → Pages → Source: **Deploy from a branch** → `main` / `/ (root)`.
-URL: `https://d31v0r.github.io/A-Project-Admin/`.
+
+- `https://d31v0r.github.io/A-Project-Admin/`
+- `https://codexdev.ru/A-Project-Admin/` (если custom domain на Pages)
 
 ## Важно
 
