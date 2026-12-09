@@ -530,13 +530,15 @@ async function exportZip() {
   zip.file(
     "README-NEXT.txt",
     [
-      "1) Распакуй JSON в репозиторий A-Project-Distribution.",
-      "2) Залей сами файлы модов/конфигов на HTTPS (Releases/CDN/свой хост) — URL уже в манифестах.",
-      "3) Из репо лаунчера подпиши:",
-      "   .\\tools\\sign-distribution.ps1 -DistributionPath <path-to-distribution>",
-      "4) Закоммить JSON вместе с .sig.",
+      "A-Project Admin ничего не публикует сама.",
       "",
-      "Подпись в этой админке намеренно не делается.",
+      "1) Распакуй JSON в репозиторий A-Project-Distribution.",
+      "2) Залей бинарники модов/конфигов на HTTPS (Releases/CDN/свой хост).",
+      "3) Из репо лаунчера подпиши локально:",
+      "   .\\tools\\sign-distribution.ps1 -DistributionPath <path-to-distribution>",
+      "4) Закоммить JSON вместе с .sig своим git push.",
+      "",
+      "В ZIP нет .sig и нет ключей — так и задумано.",
       "",
     ].join("\n")
   );

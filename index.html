@@ -17,15 +17,20 @@
     <header class="topbar">
       <div class="brand">
         <strong>A-Project Admin</strong>
-        <span>каталог · манифесты · экспорт</span>
+        <span>только локальный редактор · без публикации</span>
       </div>
       <div class="topbar-actions">
-        <button type="button" class="ghost" id="btn-import">Импорт</button>
+        <button type="button" class="ghost" id="btn-import" title="Только чтение публичного raw JSON">Загрузить с GitHub</button>
         <button type="button" class="ghost" id="btn-validate">Проверить</button>
-        <button type="button" class="ghost" id="btn-save-draft">Черновик</button>
-        <button type="button" class="primary" id="btn-export">Скачать ZIP</button>
+        <button type="button" class="ghost" id="btn-save-draft" title="Сохранить в localStorage этого браузера">Черновик</button>
+        <button type="button" class="primary" id="btn-export" title="Скачать JSON на диск. На GitHub ничего не отправляется">Скачать ZIP</button>
       </div>
     </header>
+
+    <p class="security-banner" role="note">
+      Сайт <strong>не пишет</strong> в Distribution и не хранит ключи.
+      Загрузил → поправил → скачал ZIP → подписал и залил на GitHub <strong>сам</strong>.
+    </p>
 
     <section class="source-bar" aria-label="Источник Distribution">
       <label>
@@ -41,10 +46,10 @@
         <input id="dist-branch" type="text" spellcheck="false" value="main">
       </label>
       <label class="grow">
-        <span>Catalog URL</span>
+        <span>Catalog URL (только чтение)</span>
         <input id="catalog-url" type="url" spellcheck="false">
       </label>
-      <p class="hint" id="source-hint">Подпись здесь не делается. После ZIP — `sign-distribution.ps1` в репо лаунчера.</p>
+      <p class="hint" id="source-hint">Импорт = GET публичных JSON. Экспорт = файл на диск. Подпись и push — только у тебя локально.</p>
     </section>
 
     <div class="workspace">

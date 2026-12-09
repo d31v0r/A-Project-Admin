@@ -29,9 +29,20 @@ button { cursor: pointer; }
 
 .app {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   min-height: 100vh;
 }
+
+.security-banner {
+  margin: 0;
+  padding: 10px 22px;
+  border-bottom: 1px solid rgba(234,177,45,.28);
+  background: rgba(234,177,45,.08);
+  color: #e7d6a4;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.security-banner strong { color: #f0c45b; font-weight: 600; }
 
 .topbar {
   display: flex;
