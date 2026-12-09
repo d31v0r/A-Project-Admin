@@ -45,8 +45,16 @@
           <span>Ветка JSON</span>
           <input id="gh-branch" type="text" spellcheck="false" value="main">
         </label>
+        <label class="full">
+          <span>Локальный путь Distribution (для publish.cmd)</span>
+          <input id="local-distribution" type="text" spellcheck="false" placeholder="например D:\Github\A-Project-Distribution — или оставь пустым для автопоиска">
+        </label>
+        <label class="full">
+          <span>Локальный путь Launcher (для подписи)</span>
+          <input id="local-launcher" type="text" spellcheck="false" placeholder="например D:\Github\A-Project-Launcher — или оставь пустым для автопоиска">
+        </label>
       </div>
-      <p class="hint">Локальные файлы (не Modrinth) уйдут в Release <code id="release-preview">main-1.0.0</code>. Моды с Modrinth — напрямую с CDN.</p>
+      <p class="hint">Локальные файлы (не Modrinth) уйдут в Release <code id="release-preview">main-1.0.0</code>. Моды с Modrinth — напрямую с CDN. Пути ниже попадут в pack; если пусто — <code>publish.cmd</code> сам ищет клоны.</p>
     </section>
 
     <div class="workspace">
