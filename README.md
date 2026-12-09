@@ -22,10 +22,11 @@ The site **never publishes** to GitHub. There is no backend and no token in the 
 .\publish.cmd
 ```
 
-Dry-run commit without push:
+Then push yourself:
 
 ```bat
-.\publish.cmd -SkipPush
+cd _repos\distribution
+git push origin HEAD
 ```
 
 ### What `publish.ps1` does (via `publish.cmd`)
@@ -34,7 +35,7 @@ Dry-run commit without push:
 2. Clones only Distribution into `_repos\distribution` inside the pack folder.
 3. Hashes Modrinth JARs, uploads local Release assets with `gh` if any.
 4. Signs JSON with the bundled signer + key in `%USERPROFILE%\.aproject\`.
-5. Commits JSON + `.sig` and pushes (unless `-SkipPush`).
+5. Creates a **local** commit. **Does not push** — the person runs `git push` themselves.
 
 Requirements: Windows PowerShell 5.1+, `git`, signing key in `%USERPROFILE%\.aproject\`. `gh` only if the pack has local (non-Modrinth) assets. **Rust is not required.**
 
