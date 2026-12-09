@@ -416,7 +416,7 @@ function validateAll() {
 
   const ids = new Set();
   for (const build of state.catalog.builds) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(build.id || "")) {
+    if (!build.id || build.id.length > 48 || !/^[A-Za-z0-9_-]+$/.test(build.id)) {
       problems.push(`Некорректный ID сборки: ${build.id}`);
     }
     if (ids.has((build.id || "").toLowerCase())) problems.push(`Дубликат ID: ${build.id}`);
