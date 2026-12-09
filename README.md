@@ -30,13 +30,13 @@ Dry-run commit without push:
 
 ### What `publish.ps1` does (via `publish.cmd`)
 
-1. Clones Distribution + Launcher into `_repos\` **inside the pack folder** (or updates them).
-2. Reads `pack/catalog` + manifests + `sources.json`, hashes Modrinth JARs.
-3. Uploads local Release assets with `gh` if any.
-4. Copies JSON into `_repos\distribution`, signs with Launcher tools from `_repos\launcher`.
+1. Uses bundled `tools/aproject-distribution-sign.exe` (or downloads it) — **no Rust**.
+2. Clones only Distribution into `_repos\distribution` inside the pack folder.
+3. Hashes Modrinth JARs, uploads local Release assets with `gh` if any.
+4. Signs JSON with the bundled signer + key in `%USERPROFILE%\.aproject\`.
 5. Commits JSON + `.sig` and pushes (unless `-SkipPush`).
 
-Requirements: Windows PowerShell 5.1+, `git`, signing key in `%USERPROFILE%\.aproject\`, Rust toolchain available for the first Launcher sign-tool build. `gh` only if the pack has local (non-Modrinth) assets.
+Requirements: Windows PowerShell 5.1+, `git`, signing key in `%USERPROFILE%\.aproject\`. `gh` only if the pack has local (non-Modrinth) assets. **Rust is not required.**
 
 ## Pack layout
 
