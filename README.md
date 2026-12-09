@@ -16,10 +16,10 @@ The site **never publishes** to GitHub. There is no backend and no token in the 
 3. Search Modrinth → **Add**. JAR stays on Modrinth CDN; Admin only stores the URL.
 4. Optionally drop local configs / custom JARs (those go to GitHub Releases).
 5. **2. Download publish pack**.
-6. Unzip and run:
+6. Unzip and run **`publish.cmd`** (double-click or from a terminal). Do **not** run bare `.\publish.ps1` — Windows ExecutionPolicy blocks it. The `.cmd` wrapper starts PowerShell with `-ExecutionPolicy Bypass` for this run only (does not change system policy).
 
-```powershell
-pwsh .\publish.ps1
+```bat
+.\publish.cmd
 ```
 
 Defaults assume:
@@ -31,19 +31,17 @@ D:\Github\A-Project-Launcher
 
 Override if needed:
 
-```powershell
-pwsh .\publish.ps1 `
-  -DistributionPath D:\Github\A-Project-Distribution `
-  -LauncherPath D:\Github\A-Project-Launcher
+```bat
+.\publish.cmd -DistributionPath D:\Github\A-Project-Distribution -LauncherPath D:\Github\A-Project-Launcher
 ```
 
 Dry-run commit without push:
 
-```powershell
-pwsh .\publish.ps1 -SkipPush
+```bat
+.\publish.cmd -SkipPush
 ```
 
-### What `publish.ps1` does
+### What `publish.ps1` does (via `publish.cmd`)
 
 1. Reads `pack/catalog` + `pack/manifests` + `pack/sources.json`.
 2. For each Modrinth CDN URL: downloads the JAR once, writes **SHA-256** into the manifest (launcher still requires sha256; Modrinth API only exposes sha1/sha512).
@@ -58,6 +56,7 @@ Requirements: PowerShell 7+, `git`, local Distribution + Launcher clones with th
 
 ```text
 a-project-publish-<timestamp>.zip
+├── publish.cmd                 # run this
 ├── publish.ps1
 ├── README.txt
 ├── pack/

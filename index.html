@@ -18,7 +18,7 @@
       <div class="brand">
         <p class="brand-kicker">codexdev.ru</p>
         <strong>A-Project Admin</strong>
-        <span>Modrinth → publish.ps1 → подпись → push</span>
+        <span>Modrinth → publish.cmd → подпись → push</span>
       </div>
       <div class="topbar-actions">
         <button type="button" class="ghost" id="btn-load">1. Загрузить текущее</button>
@@ -28,7 +28,7 @@
 
     <p class="security-banner" role="note">
       Сайт <strong>ничего не публикует</strong>. Моды с Modrinth остаются на их CDN.
-      Скачай pack и запусти <code>publish.ps1</code> — скрипт посчитает SHA-256, подпишет JSON и запушит Distribution.
+      Скачай pack и запусти <code>publish.cmd</code> (обходит ExecutionPolicy) — SHA-256, подпись JSON и push Distribution.
     </p>
 
     <section class="setup-card" aria-label="Настройки репозитория">

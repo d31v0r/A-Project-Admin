@@ -816,6 +816,28 @@ function buildSourcesExport() {
   return payload;
 }
 
+function generatePublishCmd() {
+  return [
+    "@echo off",
+    "setlocal",
+    "cd /d \"%~dp0\"",
+    "where pwsh >nul 2>&1",
+    "if %ERRORLEVEL%==0 (",
+    "  pwsh -NoProfile -ExecutionPolicy Bypass -File \"%~dp0publish.ps1\" %*",
+    ") else (",
+    "  powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0publish.ps1\" %*",
+    ")",
+    "set EXITCODE=%ERRORLEVEL%",
+    "if not %EXITCODE%==0 (",
+    "  echo.",
+    "  echo publish.ps1 failed with code %EXITCODE%",
+    "  pause",
+    ")",
+    "exit /b %EXITCODE%",
+    "",
+  ].join("\r\n");
+}
+
 function generatePublishScript() {
   const ghOwner = JSON.stringify(owner());
   const ghRepo = JSON.stringify(repo());
@@ -1002,17 +1024,20 @@ async function exportPack() {
   }
 
   zip.file("publish.ps1", generatePublishScript());
+  zip.file("publish.cmd", generatePublishCmd());
   zip.file("README.txt", [
     "A-Project Admin publish pack",
     "",
-    "1) Распакуй ZIP.",
-    "2) Запусти:",
-    "   pwsh .\\publish.ps1",
+    "1) Распакуй ZIP целиком (publish.cmd рядом с pack/).",
+    "2) Запусти publish.cmd двойным кликом или:",
+    "   .\\publish.cmd",
     "",
-    "Параметры:",
-    "  -DistributionPath  путь к клону A-Project-Distribution",
-    "  -LauncherPath      путь к клону A-Project-Launcher",
-    "  -SkipPush          только commit, без push",
+    "publish.cmd сам обходит ExecutionPolicy (Bypass).",
+    "Не нужно менять политику системы и не запускай голый .\\publish.ps1.",
+    "",
+    "Параметры (через cmd):",
+    "  .\\publish.cmd -SkipPush",
+    "  .\\publish.cmd -DistributionPath D:\\Github\\A-Project-Distribution",
     "",
     "Скрипт скачает Modrinth JAR ради SHA-256 (моды остаются на CDN),",
     "зальёт локальные ассеты в GitHub Release (если есть),",
@@ -1028,8 +1053,8 @@ async function exportPack() {
   link.click();
   URL.revokeObjectURL(link.href);
   saveDraft();
-  setStatus("Pack скачан", "publish.ps1 + JSON", "ok");
-  toast("Скачан publish pack. Запусти publish.ps1 локально.");
+  setStatus("Pack скачан", "publish.cmd + JSON", "ok");
+  toast("Скачан publish pack. Запусти publish.cmd");
 }
 
 function wireUi() {
