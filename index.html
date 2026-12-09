@@ -18,17 +18,17 @@
       <div class="brand">
         <p class="brand-kicker">codexdev.ru</p>
         <strong>A-Project Admin</strong>
-        <span>файлы → пакет → Release → подпись → push</span>
+        <span>Modrinth → publish.ps1 → подпись → push</span>
       </div>
       <div class="topbar-actions">
         <button type="button" class="ghost" id="btn-load">1. Загрузить текущее</button>
-        <button type="button" class="primary" id="btn-pack">2. Скачать пакет</button>
+        <button type="button" class="primary" id="btn-pack">2. Скачать publish pack</button>
       </div>
     </header>
 
     <p class="security-banner" role="note">
-      Сайт <strong>ничего не публикует</strong>. Ссылки на файлы собираются сами под GitHub Releases.
-      Ты только заливаешь скачанный пакет и подписываешь JSON локально.
+      Сайт <strong>ничего не публикует</strong>. Моды с Modrinth остаются на их CDN.
+      Скачай pack и запусти <code>publish.ps1</code> — скрипт посчитает SHA-256, подпишет JSON и запушит Distribution.
     </p>
 
     <section class="setup-card" aria-label="Настройки репозитория">
@@ -46,7 +46,7 @@
           <input id="gh-branch" type="text" spellcheck="false" value="main">
         </label>
       </div>
-      <p class="hint">Файлы модов уйдут в Release вида <code id="release-preview">main-1.0.0</code>. JSON — в ветку репозитория.</p>
+      <p class="hint">Локальные файлы (не Modrinth) уйдут в Release <code id="release-preview">main-1.0.0</code>. Моды с Modrinth — напрямую с CDN.</p>
     </section>
 
     <div class="workspace">
@@ -111,7 +111,7 @@
             <div class="card-head">
               <h2>Файлы сборки</h2>
               <label class="folder-pick">
-                <span>Куда класть</span>
+                <span>Куда класть локальные</span>
                 <select id="files-root">
                   <option value="mods">mods</option>
                   <option value="config">config</option>
@@ -123,15 +123,28 @@
               </label>
             </div>
 
+            <div class="modrinth-box">
+              <div class="modrinth-head">
+                <strong>Modrinth</strong>
+                <span>Поиск по MC + loader сборки. Зависимости добавляй отдельно.</span>
+              </div>
+              <div class="modrinth-search">
+                <input id="modrinth-query" type="search" placeholder="AppleSkin, JEI…" spellcheck="false">
+                <button type="button" class="ghost compact" id="btn-modrinth-search">Найти</button>
+              </div>
+              <ul class="modrinth-hits" id="modrinth-hits"></ul>
+              <p class="empty-modrinth" id="empty-modrinth">Введи запрос и нажми «Найти».</p>
+            </div>
+
             <div class="dropzone" id="dropzone">
-              <strong>Перетащи моды и конфиги сюда</strong>
-              <span>Хэш и ссылка на Release проставятся сами. Руками CDN писать не нужно.</span>
+              <strong>Или локальные файлы (конфиги / свои JAR)</strong>
+              <span>Эти уйдут в GitHub Release. Modrinth-моды выше — без перезаливки.</span>
               <input id="file-picker" type="file" multiple hidden>
               <button type="button" class="ghost compact" id="btn-pick-files">Выбрать файлы</button>
             </div>
 
             <ul class="file-cards" id="file-cards"></ul>
-            <p class="empty-files" id="empty-files">Пока пусто — добавь файлы сверху.</p>
+            <p class="empty-files" id="empty-files">Пока пусто — найди мод на Modrinth или добавь файлы.</p>
           </section>
 
           <details class="advanced">

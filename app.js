@@ -1,12 +1,15 @@
-const DRAFT_KEY = "a-project-admin-draft-v3";
+const DRAFT_KEY = "a-project-admin-draft-v4";
 const ALLOWED_ROOTS = ["mods", "config", "resourcepacks", "shaderpacks", "defaultconfigs", "scripts"];
 const KNOWN_LOADERS = ["forge", "neoforge", "fabric"];
+const MODRINTH_API = "https://api.modrinth.com/v2";
+const PENDING_SHA = "pending";
 
 const state = {
   catalog: emptyCatalog(),
   manifests: Object.create(null),
   selectedId: "",
   blobs: Object.create(null),
+  sources: Object.create(null),
 };
 
 const $ = (id) => {
@@ -16,6 +19,7 @@ const $ = (id) => {
 };
 
 let toastTimer = 0;
+let modrinthHits = [];
 
 function emptyCatalog() {
   return { schema_version: 2, builds: [] };
@@ -121,6 +125,25 @@ function blobKey(buildId, path) {
   return `${buildId}::${path}`;
 }
 
+function isModrinthUrl(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "cdn.modrinth.com" || host.endsWith(".modrinth.com");
+  } catch {
+    return false;
+  }
+}
+
+function fileSource(buildId, path) {
+  return state.sources[blobKey(buildId, path)] || null;
+}
+
+function isModrinthFile(buildId, file) {
+  const source = fileSource(buildId, file.path);
+  if (source?.kind === "modrinth") return true;
+  return isModrinthUrl(file.url || "");
+}
+
 function saveDraft() {
   flushEditorToState();
   const payload = {
@@ -129,6 +152,7 @@ function saveDraft() {
     branch: branch(),
     catalog: state.catalog,
     manifests: state.manifests,
+    sources: state.sources,
     selectedId: state.selectedId,
     filesRoot: $("files-root").value,
   };
@@ -138,7 +162,9 @@ function saveDraft() {
 }
 
 function loadDraft() {
-  const raw = localStorage.getItem(DRAFT_KEY) || localStorage.getItem("a-project-admin-draft-v2");
+  const raw = localStorage.getItem(DRAFT_KEY)
+    || localStorage.getItem("a-project-admin-draft-v3")
+    || localStorage.getItem("a-project-admin-draft-v2");
   if (!raw) return false;
   try {
     const payload = JSON.parse(raw);
@@ -148,10 +174,21 @@ function loadDraft() {
     if (payload.filesRoot) $("files-root").value = payload.filesRoot;
     state.catalog = normalizeCatalog(payload.catalog || emptyCatalog());
     state.manifests = payload.manifests || Object.create(null);
+    state.sources = payload.sources || Object.create(null);
     for (const build of state.catalog.builds) {
       const manifest = state.manifests[build.id] || emptyManifest(build);
       manifest.loader = { ...loaderOf(build) };
       state.manifests[build.id] = manifest;
+      for (const file of manifest.files || []) {
+        if (isModrinthUrl(file.url || "") && !state.sources[blobKey(build.id, file.path)]) {
+          state.sources[blobKey(build.id, file.path)] = {
+            kind: "modrinth",
+            project_id: "",
+            version_id: "",
+            filename: (file.path || "").split("/").pop() || "",
+          };
+        }
+      }
     }
     state.selectedId = payload.selectedId || state.catalog.builds[0]?.id || "";
     return true;
@@ -196,6 +233,13 @@ function formatBytes(size) {
   return `${(size / (1024 * 1024)).toFixed(1)} МБ`;
 }
 
+function formatDownloads(count) {
+  if (!Number.isFinite(count)) return "";
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`;
+  return String(count);
+}
+
 function renderFiles() {
   const list = $("file-cards");
   const empty = $("empty-files");
@@ -227,28 +271,71 @@ function renderFiles() {
     remove.addEventListener("click", () => {
       const key = blobKey(build.id, file.path);
       delete state.blobs[key];
+      delete state.sources[key];
       manifest.files.splice(index, 1);
       renderFiles();
       renderBuildList();
     });
     top.append(title, remove);
 
+    const modrinth = isModrinthFile(build.id, file);
+    const blob = state.blobs[blobKey(build.id, file.path)];
     const meta = document.createElement("div");
     meta.className = "file-card-meta";
     const root = (file.path || "").split("/")[0] || "mods";
-    const blob = state.blobs[blobKey(build.id, file.path)];
     meta.textContent = [
       root,
-      blob ? formatBytes(blob.size) : "из GitHub",
-      file.sha256 ? `SHA ${file.sha256.slice(0, 8)}…` : "нет хэша",
+      modrinth ? "Modrinth CDN" : (blob ? formatBytes(blob.size) : "Release"),
+      /^[0-9a-f]{64}$/.test(file.sha256 || "") ? `SHA ${file.sha256.slice(0, 8)}…` : "SHA → publish.ps1",
     ].join(" · ");
 
     const where = document.createElement("div");
     where.className = "file-card-where";
-    where.textContent = `Release ${releaseTag(build)} → ${(file.path || "").split("/").pop()}`;
+    where.textContent = modrinth
+      ? (file.url || "cdn.modrinth.com")
+      : `Release ${releaseTag(build)} → ${(file.path || "").split("/").pop()}`;
 
     card.append(top, meta, where);
     list.append(card);
+  }
+}
+
+function renderModrinthHits() {
+  const list = $("modrinth-hits");
+  const empty = $("empty-modrinth");
+  list.replaceChildren();
+  if (!modrinthHits.length) {
+    empty.hidden = false;
+    return;
+  }
+  empty.hidden = true;
+  for (const hit of modrinthHits) {
+    const row = document.createElement("li");
+    row.className = "modrinth-hit";
+
+    const icon = document.createElement("img");
+    icon.alt = "";
+    icon.src = hit.icon_url || "";
+    icon.loading = "lazy";
+
+    const info = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = hit.title || hit.slug || hit.project_id;
+    const meta = document.createElement("span");
+    meta.textContent = [
+      hit.slug,
+      hit.downloads != null ? `${formatDownloads(hit.downloads)} dl` : null,
+    ].filter(Boolean).join(" · ");
+    info.append(title, meta);
+
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "ghost compact";
+    add.textContent = "Добавить";
+    add.addEventListener("click", () => void addModrinthProject(hit));
+
+    row.append(icon, info, add);
+    list.append(row);
   }
 }
 
@@ -281,6 +368,11 @@ function fillEditor() {
   renderFiles();
 }
 
+function assignFileUrl(build, file, filename) {
+  if (isModrinthFile(build.id, file)) return;
+  if (filename) file.url = releaseFileUrl(build, filename);
+}
+
 function flushEditorToState() {
   const build = selectedBuild();
   if (!build) return;
@@ -302,6 +394,7 @@ function flushEditorToState() {
   const manifest = ensureManifest(oldId);
   if (oldId !== nextId) {
     const nextBlobs = Object.create(null);
+    const nextSources = Object.create(null);
     for (const [key, blob] of Object.entries(state.blobs)) {
       if (key.startsWith(`${oldId}::`)) {
         nextBlobs[`${nextId}::${key.slice(oldId.length + 2)}`] = blob;
@@ -309,7 +402,15 @@ function flushEditorToState() {
         nextBlobs[key] = blob;
       }
     }
+    for (const [key, source] of Object.entries(state.sources)) {
+      if (key.startsWith(`${oldId}::`)) {
+        nextSources[`${nextId}::${key.slice(oldId.length + 2)}`] = source;
+      } else {
+        nextSources[key] = source;
+      }
+    }
     state.blobs = nextBlobs;
+    state.sources = nextSources;
     delete state.manifests[oldId];
     state.manifests[nextId] = manifest;
     state.selectedId = nextId;
@@ -325,7 +426,7 @@ function flushEditorToState() {
 
   for (const file of manifest.files) {
     const filename = (file.path || "").split("/").pop();
-    if (filename) file.url = releaseFileUrl(build, filename);
+    assignFileUrl(build, file, filename);
   }
 }
 
@@ -336,7 +437,7 @@ function refreshAllUrls() {
     const manifest = ensureManifest(build.id);
     for (const file of manifest.files) {
       const filename = (file.path || "").split("/").pop();
-      if (filename) file.url = releaseFileUrl(build, filename);
+      assignFileUrl(build, file, filename);
     }
   }
   fillEditor();
@@ -384,6 +485,9 @@ function deleteBuild() {
   for (const key of Object.keys(state.blobs)) {
     if (key.startsWith(`${id}::`)) delete state.blobs[key];
   }
+  for (const key of Object.keys(state.sources)) {
+    if (key.startsWith(`${id}::`)) delete state.sources[key];
+  }
   state.catalog.builds = state.catalog.builds.filter((entry) => entry.id !== id);
   delete state.manifests[id];
   state.selectedId = state.catalog.builds[0]?.id || "";
@@ -418,6 +522,7 @@ async function ingestLocalFiles(fileList) {
     const path = suggestPath(file.name, root);
     const filename = path.split("/").pop();
     const url = releaseFileUrl(build, filename);
+    const key = blobKey(build.id, path);
     const existing = manifest.files.find((entry) => entry.path === path);
     if (existing) {
       existing.sha256 = hash;
@@ -425,7 +530,8 @@ async function ingestLocalFiles(fileList) {
     } else {
       manifest.files.push({ path, url, sha256: hash });
     }
-    state.blobs[blobKey(build.id, path)] = {
+    delete state.sources[key];
+    state.blobs[key] = {
       name: filename,
       size: file.size,
       buffer,
@@ -436,7 +542,7 @@ async function ingestLocalFiles(fileList) {
   renderBuildList();
   updateReleasePreview();
   setStatus("Файлы добавлены", `${fileList.length}`, "ok");
-  toast(`Готово: ${fileList.length}. Ссылки на Release уже проставлены.`);
+  toast(`Готово: ${fileList.length}. Локальные → Release через publish.ps1.`);
 }
 
 function isHttpsUrl(value) {
@@ -463,7 +569,18 @@ function validateManagedPath(value) {
 
 function validateAll() {
   flushEditorToState();
-  refreshAllUrls();
+  for (const build of state.catalog.builds) {
+    build.manifest_url = defaultManifestUrl(build.id);
+    const manifest = ensureManifest(build.id);
+    for (const file of manifest.files) {
+      const filename = (file.path || "").split("/").pop();
+      assignFileUrl(build, file, filename);
+    }
+  }
+  fillEditor();
+  renderBuildList();
+  updateReleasePreview();
+
   const problems = [];
   if (!state.catalog.builds.length) problems.push("Нет ни одной сборки");
 
@@ -493,7 +610,12 @@ function validateAll() {
       if (paths.has((file.path || "").toLowerCase())) problems.push(`${build.id}: повтор ${file.path}`);
       paths.add((file.path || "").toLowerCase());
       if (!isHttpsUrl(file.url || "")) problems.push(`${build.id}: нет HTTPS URL у ${file.path}`);
-      if (!/^[0-9a-f]{64}$/.test(file.sha256 || "")) problems.push(`${build.id}: нет SHA у ${file.path}`);
+      const modrinth = isModrinthFile(build.id, file);
+      const hashOk = /^[0-9a-f]{64}$/.test(file.sha256 || "") || (modrinth && (!file.sha256 || file.sha256 === PENDING_SHA));
+      if (!hashOk) problems.push(`${build.id}: нет SHA у ${file.path}`);
+      if (!modrinth && !state.blobs[blobKey(build.id, file.path)] && !/^[0-9a-f]{64}$/.test(file.sha256 || "")) {
+        problems.push(`${build.id}: локальный файл без байтов ${file.path}`);
+      }
     }
   }
 
@@ -507,8 +629,8 @@ function validateAll() {
   return [];
 }
 
-async function fetchJson(url) {
-  const response = await fetch(url, { cache: "no-store" });
+async function fetchJson(url, init = {}) {
+  const response = await fetch(url, { cache: "no-store", ...init });
   if (!response.ok) throw new Error(`Не удалось загрузить (${response.status})`);
   return response.json();
 }
@@ -534,12 +656,24 @@ async function importFromRemote() {
       schema_version: 2,
       builds: catalog.builds,
     });
+    const sources = Object.create(null);
     for (const build of state.catalog.builds) {
       const manifest = manifests[build.id] || emptyManifest(build);
       manifest.loader = { ...loaderOf(build) };
       manifests[build.id] = manifest;
+      for (const file of manifest.files || []) {
+        if (isModrinthUrl(file.url || "")) {
+          sources[blobKey(build.id, file.path)] = {
+            kind: "modrinth",
+            project_id: "",
+            version_id: "",
+            filename: (file.path || "").split("/").pop() || "",
+          };
+        }
+      }
     }
     state.manifests = manifests;
+    state.sources = sources;
     state.blobs = Object.create(null);
     state.selectedId = state.catalog.builds[0]?.id || "";
     refreshAllUrls();
@@ -552,13 +686,295 @@ async function importFromRemote() {
   }
 }
 
+async function searchModrinth() {
+  flushEditorToState();
+  const build = selectedBuild();
+  if (!build) {
+    toast("Сначала выбери сборку", true);
+    return;
+  }
+  const query = $("modrinth-query").value.trim();
+  if (!query) {
+    toast("Введи название мода", true);
+    return;
+  }
+  const loader = loaderOf(build);
+  const facets = JSON.stringify([
+    ["project_type:mod"],
+    [`versions:${build.minecraft_version}`],
+    [`categories:${loader.type}`],
+  ]);
+  const url = `${MODRINTH_API}/search?query=${encodeURIComponent(query)}&limit=12&index=relevance&facets=${encodeURIComponent(facets)}`;
+  setStatus("Modrinth…", query);
+  try {
+    const payload = await fetchJson(url);
+    modrinthHits = Array.isArray(payload.hits) ? payload.hits : [];
+    renderModrinthHits();
+    setStatus("Modrinth", `${modrinthHits.length} результатов`, "ok");
+    if (!modrinthHits.length) toast("Ничего не нашлось под MC/loader сборки", true);
+  } catch (error) {
+    setStatus("Modrinth ошибка", "", "bad");
+    toast(String(error.message || error), true);
+  }
+}
+
+function pickPrimaryFile(version) {
+  const files = Array.isArray(version?.files) ? version.files : [];
+  return files.find((entry) => entry.primary) || files[0] || null;
+}
+
+async function addModrinthProject(hit) {
+  flushEditorToState();
+  const build = selectedBuild();
+  if (!build) {
+    toast("Сначала выбери сборку", true);
+    return;
+  }
+  const loader = loaderOf(build);
+  const projectId = hit.project_id || hit.slug;
+  setStatus("Версия Modrinth…", hit.title || projectId);
+  try {
+    const params = new URLSearchParams({
+      loaders: JSON.stringify([loader.type]),
+      game_versions: JSON.stringify([build.minecraft_version]),
+    });
+    const versions = await fetchJson(`${MODRINTH_API}/project/${encodeURIComponent(projectId)}/version?${params}`);
+    if (!Array.isArray(versions) || !versions.length) {
+      throw new Error(`Нет версии для ${loader.type} / ${build.minecraft_version}`);
+    }
+    const version = versions[0];
+    const primary = pickPrimaryFile(version);
+    if (!primary?.url || !primary?.filename) throw new Error("У версии нет primary-файла");
+
+    const path = suggestPath(primary.filename, "mods");
+    const key = blobKey(build.id, path);
+    const manifest = ensureManifest(build.id);
+    const entry = {
+      path,
+      url: primary.url,
+      sha256: PENDING_SHA,
+    };
+    const existing = manifest.files.find((file) => file.path === path);
+    if (existing) {
+      existing.url = entry.url;
+      existing.sha256 = PENDING_SHA;
+    } else {
+      manifest.files.push(entry);
+    }
+    delete state.blobs[key];
+    state.sources[key] = {
+      kind: "modrinth",
+      project_id: version.project_id || projectId,
+      version_id: version.id || "",
+      filename: primary.filename,
+    };
+    renderFiles();
+    renderBuildList();
+    setStatus("Мод добавлен", primary.filename, "ok");
+    toast(`${hit.title || primary.filename} → mods/`);
+  } catch (error) {
+    setStatus("Modrinth ошибка", "", "bad");
+    toast(String(error.message || error), true);
+  }
+}
+
 function stableStringify(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+function draftManifestForExport(build) {
+  const manifest = structuredClone(ensureManifest(build.id));
+  manifest.loader = { ...loaderOf(build) };
+  for (const file of manifest.files) {
+    if (isModrinthFile(build.id, file) && (!file.sha256 || file.sha256 === PENDING_SHA)) {
+      file.sha256 = PENDING_SHA;
+    }
+  }
+  return manifest;
+}
+
+function buildSourcesExport() {
+  const payload = Object.create(null);
+  for (const build of state.catalog.builds) {
+    const manifest = ensureManifest(build.id);
+    for (const file of manifest.files) {
+      const key = blobKey(build.id, file.path);
+      if (state.sources[key]) {
+        payload[key] = state.sources[key];
+      } else if (isModrinthUrl(file.url || "")) {
+        payload[key] = {
+          kind: "modrinth",
+          project_id: "",
+          version_id: "",
+          filename: (file.path || "").split("/").pop() || "",
+        };
+      } else {
+        payload[key] = { kind: "local", filename: (file.path || "").split("/").pop() || "" };
+      }
+    }
+  }
+  return payload;
+}
+
+function generatePublishScript() {
+  const ghOwner = JSON.stringify(owner());
+  const ghRepo = JSON.stringify(repo());
+  return [
+    "#Requires -Version 7",
+    "param(",
+    '  [string]$DistributionPath = "D:\\Github\\A-Project-Distribution",',
+    '  [string]$LauncherPath = "D:\\Github\\A-Project-Launcher",',
+    "  [switch]$SkipPush",
+    ")",
+    "",
+    '$ErrorActionPreference = "Stop"',
+    '$UserAgent = "A-Project-Admin/1.0 (codexdev.ru)"',
+    "$PackRoot = $PSScriptRoot",
+    '$DraftRoot = Join-Path $PackRoot "pack"',
+    '$AssetsRoot = Join-Path $PackRoot "upload-to-release"',
+    '$WorkRoot = Join-Path $PackRoot "_work"',
+    `$GhOwner = ${ghOwner}`,
+    `$GhRepo = ${ghRepo}`,
+    "",
+    "function Write-Info([string]$Message) { Write-Host $Message -ForegroundColor Cyan }",
+    "function Write-Ok([string]$Message) { Write-Host $Message -ForegroundColor Green }",
+    "",
+    'if (-not (Test-Path $DraftRoot)) { throw "Нет папки pack/ рядом со скриптом: $DraftRoot" }',
+    'if (-not (Test-Path $DistributionPath)) { throw "Нет Distribution: $DistributionPath" }',
+    'if (-not (Test-Path (Join-Path $LauncherPath "tools\\sign-distribution.ps1"))) {',
+    '  throw "Нет sign-distribution.ps1 в Launcher: $LauncherPath"',
+    "}",
+    "",
+    "New-Item -ItemType Directory -Force -Path $WorkRoot | Out-Null",
+    '$catalogPath = Join-Path $DraftRoot "catalog\\index.json"',
+    "$catalog = Get-Content -LiteralPath $catalogPath -Raw -Encoding utf8 | ConvertFrom-Json",
+    '$sourcesPath = Join-Path $DraftRoot "sources.json"',
+    "$sources = @{}",
+    "if (Test-Path $sourcesPath) {",
+    "  $sources = Get-Content -LiteralPath $sourcesPath -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable",
+    "}",
+    "",
+    "function Get-FileSha256([string]$Path) {",
+    "  return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()",
+    "}",
+    "",
+    "function Get-Source($BuildId, $Path) {",
+    '  $key = "$BuildId::$Path"',
+    "  if ($sources.ContainsKey($key)) { return $sources[$key] }",
+    "  return $null",
+    "}",
+    "",
+    "function Test-ModrinthUrl([string]$Url) {",
+    "  try {",
+    "    $hostName = ([uri]$Url).Host.ToLowerInvariant()",
+    '    return ($hostName -eq "cdn.modrinth.com") -or $hostName.EndsWith(".modrinth.com")',
+    "  } catch {",
+    "    return $false",
+    "  }",
+    "}",
+    "",
+    "$localReleaseTags = New-Object System.Collections.Generic.HashSet[string]",
+    "",
+    "foreach ($build in $catalog.builds) {",
+    '  $manifestPath = Join-Path $DraftRoot ("manifests\\" + $build.id + ".json")',
+    '  if (-not (Test-Path $manifestPath)) { throw "Нет манифеста: $manifestPath" }',
+    "  $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding utf8 | ConvertFrom-Json",
+    '  $tag = "$($build.id)-$($build.version)"',
+    "",
+    "  foreach ($file in $manifest.files) {",
+    "    $source = Get-Source $build.id $file.path",
+    '    $isModrinth = ((($null -ne $source) -and ($source.kind -eq "modrinth")) -or (Test-ModrinthUrl ([string]$file.url)))',
+    "    if ($isModrinth) {",
+    '      Write-Info "Modrinth hash: $($file.path)"',
+    "      $tmp = Join-Path $WorkRoot ([IO.Path]::GetFileName($file.path))",
+    "      Invoke-WebRequest -Uri $file.url -OutFile $tmp -UserAgent $UserAgent",
+    "      $file.sha256 = Get-FileSha256 $tmp",
+    "      Remove-Item -LiteralPath $tmp -Force",
+    "      continue",
+    "    }",
+    "",
+    "    $filename = [IO.Path]::GetFileName($file.path)",
+    "    $asset = Join-Path $AssetsRoot (Join-Path $tag $filename)",
+    "    if (-not (Test-Path $asset)) {",
+    '      if ($file.sha256 -match "^[0-9a-f]{64}$") {',
+    '        Write-Info "Keep existing release file: $($file.path)"',
+    "        continue",
+    "      }",
+    '      throw "Нет локального ассета для $($file.path): $asset"',
+    "    }",
+    "    $file.sha256 = Get-FileSha256 $asset",
+    "    $escaped = [uri]::EscapeDataString($filename).Replace('%2F','/')",
+    '    $file.url = "https://github.com/$GhOwner/$GhRepo/releases/download/$tag/$escaped"',
+    "    [void]$localReleaseTags.Add($tag)",
+    "  }",
+    "",
+    "  $manifestJson = ($manifest | ConvertTo-Json -Depth 20)",
+    '  if (-not $manifestJson.EndsWith("`n")) { $manifestJson += "`n" }',
+    "  [IO.File]::WriteAllText($manifestPath, $manifestJson, [Text.UTF8Encoding]::new($false))",
+    "}",
+    "",
+    "if ($localReleaseTags.Count -gt 0) {",
+    "  if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {",
+    '    throw "Нужен GitHub CLI (gh) для загрузки локальных ассетов в Release"',
+    "  }",
+    "  foreach ($tag in $localReleaseTags) {",
+    "    $folder = Join-Path $AssetsRoot $tag",
+    "    $assetFiles = @(Get-ChildItem -LiteralPath $folder -File)",
+    "    if ($assetFiles.Count -eq 0) { continue }",
+    '    Write-Info "GitHub Release $tag ($($assetFiles.Count) files)"',
+    '    gh release view $tag --repo "$GhOwner/$GhRepo" 2>$null | Out-Null',
+    "    if ($LASTEXITCODE -ne 0) {",
+    '      gh release create $tag --repo "$GhOwner/$GhRepo" --title $tag --notes "A-Project Admin publish" | Out-Null',
+    "    }",
+    "    foreach ($assetFile in $assetFiles) {",
+    '      gh release upload $tag $assetFile.FullName --repo "$GhOwner/$GhRepo" --clobber | Out-Null',
+    "    }",
+    "  }",
+    "}",
+    "",
+    '$destCatalog = Join-Path $DistributionPath "catalog"',
+    '$destManifests = Join-Path $DistributionPath "manifests"',
+    "New-Item -ItemType Directory -Force -Path $destCatalog, $destManifests | Out-Null",
+    'Copy-Item -LiteralPath $catalogPath -Destination (Join-Path $destCatalog "index.json") -Force',
+    'Get-ChildItem -LiteralPath (Join-Path $DraftRoot "manifests") -Filter *.json | ForEach-Object {',
+    "  Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $destManifests $_.Name) -Force",
+    "}",
+    "",
+    'Write-Info "Signing distribution…"',
+    '& (Join-Path $LauncherPath "tools\\sign-distribution.ps1") -DistributionPath $DistributionPath',
+    "",
+    "Push-Location $DistributionPath",
+    "try {",
+    '  $paths = @("catalog/index.json", "catalog/index.json.sig")',
+    '  Get-ChildItem -LiteralPath "manifests" -Filter *.json | ForEach-Object {',
+    '    $paths += "manifests/$($_.Name)"',
+    '    $paths += "manifests/$($_.Name).sig"',
+    "  }",
+    "  git add -- $paths",
+    "  $pending = git status --porcelain -- $paths",
+    "  if (-not $pending) {",
+    '    Write-Ok "Нечего коммитить — JSON уже актуален."',
+    "  } else {",
+    '    git commit -m "Publish builds from A-Project Admin"',
+    "    if (-not $SkipPush) {",
+    "      git push origin HEAD",
+    '      Write-Ok "Pushed to Distribution."',
+    "    } else {",
+    '      Write-Ok "Commit created. Push skipped (-SkipPush)."',
+    "    }",
+    "  }",
+    "} finally {",
+    "  Pop-Location",
+    "}",
+    "",
+    "Remove-Item -LiteralPath $WorkRoot -Recurse -Force -ErrorAction SilentlyContinue",
+    'Write-Ok "Done."',
+    "",
+  ].join("\n");
+}
+
 async function exportPack() {
   flushEditorToState();
-  refreshAllUrls();
   const problems = validateAll();
   if (problems.length) return;
   if (typeof JSZip === "undefined") {
@@ -568,14 +984,15 @@ async function exportPack() {
 
   normalizeCatalog(state.catalog);
   const zip = new JSZip();
-  zip.file("distribution/catalog/index.json", stableStringify(state.catalog));
+  zip.file("pack/catalog/index.json", stableStringify(state.catalog));
+  zip.file("pack/sources.json", stableStringify(buildSourcesExport()));
 
   for (const build of state.catalog.builds) {
-    const manifest = ensureManifest(build.id);
-    manifest.loader = { ...loaderOf(build) };
-    zip.file(`distribution/manifests/${build.id}.json`, stableStringify(manifest));
+    const manifest = draftManifestForExport(build);
+    zip.file(`pack/manifests/${build.id}.json`, stableStringify(manifest));
     const tag = releaseTag(build);
     for (const file of manifest.files) {
+      if (isModrinthFile(build.id, file)) continue;
       const filename = file.path.split("/").pop();
       const blob = state.blobs[blobKey(build.id, file.path)];
       if (blob?.buffer) {
@@ -584,37 +1001,35 @@ async function exportPack() {
     }
   }
 
-  const steps = [
-    "A-Project Admin — next steps",
+  zip.file("publish.ps1", generatePublishScript());
+  zip.file("README.txt", [
+    "A-Project Admin publish pack",
     "",
-    "This site never publishes to GitHub by itself.",
-    "Exported catalog uses schema_version 2 with loader { type, version }.",
+    "1) Распакуй ZIP.",
+    "2) Запусти:",
+    "   pwsh .\\publish.ps1",
     "",
-    "1) Create a GitHub Release in the Distribution repository.",
-    "   Tag name = folder name under upload-to-release/ (example: main-1.0.0).",
-    "2) Upload EVERY file from that folder into the release assets (keep exact names).",
-    "3) Copy the distribution/ folder into your local A-Project-Distribution clone.",
-    "4) Sign JSON from the launcher repository:",
-    "   .\\tools\\sign-distribution.ps1 -DistributionPath <path-to-Distribution>",
-    "5) Commit JSON + .sig together, then git push.",
+    "Параметры:",
+    "  -DistributionPath  путь к клону A-Project-Distribution",
+    "  -LauncherPath      путь к клону A-Project-Launcher",
+    "  -SkipPush          только commit, без push",
     "",
-    "File URLs in manifests already point to:",
-    `https://github.com/${owner()}/${repo()}/releases/download/<tag>/<filename>`,
+    "Скрипт скачает Modrinth JAR ради SHA-256 (моды остаются на CDN),",
+    "зальёт локальные ассеты в GitHub Release (если есть),",
+    "подпишет JSON и запушит Distribution.",
     "",
-  ];
-  zip.file("HOW-TO-UPLOAD.txt", steps.join("\n"));
-  zip.file("КАК-ЗАЛИТЬ.txt", steps.join("\n"));
+  ].join("\n"));
 
   const blob = await zip.generateAsync({ type: "blob" });
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `a-project-pack-${stamp}.zip`;
+  link.download = `a-project-publish-${stamp}.zip`;
   link.click();
   URL.revokeObjectURL(link.href);
   saveDraft();
-  setStatus("Пакет скачан", "JSON + файлы для Release", "ok");
-  toast("Скачан пакет. Дальше — Release и локальная подпись.");
+  setStatus("Pack скачан", "publish.ps1 + JSON", "ok");
+  toast("Скачан publish pack. Запусти publish.ps1 локально.");
 }
 
 function wireUi() {
@@ -623,6 +1038,13 @@ function wireUi() {
   $("btn-add-build").addEventListener("click", addBuild);
   $("btn-delete-build").addEventListener("click", deleteBuild);
   $("btn-pick-files").addEventListener("click", () => $("file-picker").click());
+  $("btn-modrinth-search").addEventListener("click", () => void searchModrinth());
+  $("modrinth-query").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void searchModrinth();
+    }
+  });
   $("file-picker").addEventListener("change", () => {
     const files = [...($("file-picker").files || [])];
     if (files.length) void ingestLocalFiles(files);
@@ -672,8 +1094,10 @@ function boot() {
   if (!restored) {
     state.catalog = emptyCatalog();
     state.manifests = Object.create(null);
+    state.sources = Object.create(null);
     state.selectedId = "";
   }
+  renderModrinthHits();
   renderAll();
   setStatus(restored ? "Черновик восстановлен" : "Готово", restored ? "localStorage" : "");
 }
