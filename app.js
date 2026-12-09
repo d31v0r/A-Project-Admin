@@ -1,5 +1,6 @@
-const DRAFT_KEY = "a-project-admin-draft-v2";
+const DRAFT_KEY = "a-project-admin-draft-v3";
 const ALLOWED_ROOTS = ["mods", "config", "resourcepacks", "shaderpacks", "defaultconfigs", "scripts"];
+const KNOWN_LOADERS = ["forge", "neoforge", "fabric"];
 
 const state = {
   catalog: emptyCatalog(),
@@ -17,20 +18,40 @@ const $ = (id) => {
 let toastTimer = 0;
 
 function emptyCatalog() {
-  return { schema_version: 1, builds: [] };
+  return { schema_version: 2, builds: [] };
+}
+
+function loaderOf(build) {
+  const type = String(build?.loader?.type || "forge").toLowerCase();
+  const version = String(build?.loader?.version || build?.forge_version || "47.4.29").trim() || "47.4.29";
+  return {
+    type: KNOWN_LOADERS.includes(type) ? type : "forge",
+    version,
+  };
+}
+
+function normalizeBuildEntry(build) {
+  const loader = loaderOf(build);
+  build.loader = loader;
+  delete build.forge_version;
+  return build;
+}
+
+function normalizeCatalog(catalog) {
+  catalog.schema_version = 2;
+  catalog.builds = (catalog.builds || []).map((build) => normalizeBuildEntry({ ...build }));
+  return catalog;
 }
 
 function emptyManifest(build) {
+  const loader = loaderOf(build);
   return {
     schema_version: 1,
     id: build?.id || "",
     name: build?.name || "",
     version: build?.version || "1.0.0",
     minecraft_version: build?.minecraft_version || "1.20.1",
-    loader: {
-      type: "forge",
-      version: build?.forge_version || "47.4.29",
-    },
+    loader: { ...loader },
     java_major: 17,
     files: [],
   };
@@ -117,7 +138,7 @@ function saveDraft() {
 }
 
 function loadDraft() {
-  const raw = localStorage.getItem(DRAFT_KEY);
+  const raw = localStorage.getItem(DRAFT_KEY) || localStorage.getItem("a-project-admin-draft-v2");
   if (!raw) return false;
   try {
     const payload = JSON.parse(raw);
@@ -125,8 +146,13 @@ function loadDraft() {
     if (payload.repo) $("gh-repo").value = payload.repo;
     if (payload.branch) $("gh-branch").value = payload.branch;
     if (payload.filesRoot) $("files-root").value = payload.filesRoot;
-    state.catalog = payload.catalog || emptyCatalog();
+    state.catalog = normalizeCatalog(payload.catalog || emptyCatalog());
     state.manifests = payload.manifests || Object.create(null);
+    for (const build of state.catalog.builds) {
+      const manifest = state.manifests[build.id] || emptyManifest(build);
+      manifest.loader = { ...loaderOf(build) };
+      state.manifests[build.id] = manifest;
+    }
     state.selectedId = payload.selectedId || state.catalog.builds[0]?.id || "";
     return true;
   } catch {
@@ -145,9 +171,11 @@ function renderBuildList() {
     title.textContent = build.name || build.id || "без имени";
     const meta = document.createElement("span");
     const files = state.manifests[build.id]?.files?.length || 0;
+    const loader = loaderOf(build);
     meta.textContent = [
       build.id,
       build.version ? `v${build.version}` : null,
+      `${loader.type} ${loader.version}`,
       `${files} файлов`,
       build.recommended ? "главная" : null,
     ].filter(Boolean).join(" · ");
@@ -243,11 +271,12 @@ function fillEditor() {
   $("build-name").value = build.name || "";
   $("build-description").value = build.description || "";
   $("build-mc").value = build.minecraft_version || "1.20.1";
-  $("build-forge").value = build.forge_version || "47.4.29";
+  const loader = loaderOf(build);
+  $("build-loader-type").value = loader.type;
+  $("build-loader-version").value = loader.version;
   $("build-recommended").checked = Boolean(build.recommended);
   $("build-manifest-url").value = build.manifest_url || defaultManifestUrl(build.id);
   $("manifest-java").value = String(manifest.java_major || 17);
-  $("manifest-loader-type").value = manifest.loader?.type || "forge";
   updateReleasePreview();
   renderFiles();
 }
@@ -262,7 +291,11 @@ function flushEditorToState() {
   build.name = $("build-name").value.trim() || nextId;
   build.description = $("build-description").value.trim();
   build.minecraft_version = $("build-mc").value.trim() || "1.20.1";
-  build.forge_version = $("build-forge").value.trim() || "47.4.29";
+  build.loader = {
+    type: $("build-loader-type").value.trim() || "forge",
+    version: $("build-loader-version").value.trim() || "47.4.29",
+  };
+  delete build.forge_version;
   build.manifest_url = $("build-manifest-url").value.trim() || defaultManifestUrl(nextId);
   build.recommended = $("build-recommended").checked;
 
@@ -287,10 +320,7 @@ function flushEditorToState() {
   manifest.name = build.name;
   manifest.version = build.version;
   manifest.minecraft_version = build.minecraft_version;
-  manifest.loader = {
-    type: $("manifest-loader-type").value.trim() || "forge",
-    version: build.forge_version,
-  };
+  manifest.loader = { ...build.loader };
   manifest.java_major = Number($("manifest-java").value) || 17;
 
   for (const file of manifest.files) {
@@ -336,7 +366,7 @@ function addBuild() {
     description: "",
     version: "1.0.0",
     minecraft_version: "1.20.1",
-    forge_version: "47.4.29",
+    loader: { type: "forge", version: "47.4.29" },
     manifest_url: defaultManifestUrl(id),
     recommended: state.catalog.builds.length === 0,
   };
@@ -446,6 +476,9 @@ function validateAll() {
     ids.add(build.id.toLowerCase());
     if (!build.name?.trim()) problems.push(`Нет названия у ${build.id}`);
     if (!build.version?.trim()) problems.push(`Нет версии у ${build.id}`);
+    const loader = loaderOf(build);
+    if (!KNOWN_LOADERS.includes(loader.type)) problems.push(`Неизвестный loader у ${build.id}`);
+    if (!loader.version?.trim()) problems.push(`Нет версии loader у ${build.id}`);
 
     const manifest = state.manifests[build.id];
     if (!manifest) {
@@ -497,13 +530,21 @@ async function importFromRemote() {
         toast(`Манифест ${build.id} не найден — будет новый`, true);
       }
     }
-    state.catalog = { schema_version: 1, builds: catalog.builds };
+    state.catalog = normalizeCatalog({
+      schema_version: 2,
+      builds: catalog.builds,
+    });
+    for (const build of state.catalog.builds) {
+      const manifest = manifests[build.id] || emptyManifest(build);
+      manifest.loader = { ...loaderOf(build) };
+      manifests[build.id] = manifest;
+    }
     state.manifests = manifests;
     state.blobs = Object.create(null);
-    state.selectedId = catalog.builds[0]?.id || "";
+    state.selectedId = state.catalog.builds[0]?.id || "";
     refreshAllUrls();
     renderAll();
-    setStatus("Загружено", `${catalog.builds.length} сборок`, "ok");
+    setStatus("Загружено", `${state.catalog.builds.length} сборок`, "ok");
     toast("Текущее состояние подтянуто с GitHub");
   } catch (error) {
     setStatus("Не загрузилось", "", "bad");
@@ -525,11 +566,13 @@ async function exportPack() {
     return;
   }
 
+  normalizeCatalog(state.catalog);
   const zip = new JSZip();
   zip.file("distribution/catalog/index.json", stableStringify(state.catalog));
 
   for (const build of state.catalog.builds) {
     const manifest = ensureManifest(build.id);
+    manifest.loader = { ...loaderOf(build) };
     zip.file(`distribution/manifests/${build.id}.json`, stableStringify(manifest));
     const tag = releaseTag(build);
     for (const file of manifest.files) {
@@ -542,22 +585,24 @@ async function exportPack() {
   }
 
   const steps = [
-    "A-Project Admin — что делать дальше",
+    "A-Project Admin — next steps",
     "",
-    "Сайт сам ничего на GitHub не заливает.",
+    "This site never publishes to GitHub by itself.",
+    "Exported catalog uses schema_version 2 with loader { type, version }.",
     "",
-    "1) Создай GitHub Release в репозитории Distribution.",
-    "   Имя тега = имя папки внутри upload-to-release/ (например main-1.0.0).",
-    "2) Залей ВСЕ файлы из этой папки в assets релиза (как есть, без смены имён).",
-    "3) Скопируй папку distribution/ в локальный клон A-Project-Distribution.",
-    "4) Подпиши JSON из репозитория лаунчера:",
-    "   .\\tools\\sign-distribution.ps1 -DistributionPath <путь-к-Distribution>",
-    "5) Закоммить JSON + .sig и сделай git push.",
+    "1) Create a GitHub Release in the Distribution repository.",
+    "   Tag name = folder name under upload-to-release/ (example: main-1.0.0).",
+    "2) Upload EVERY file from that folder into the release assets (keep exact names).",
+    "3) Copy the distribution/ folder into your local A-Project-Distribution clone.",
+    "4) Sign JSON from the launcher repository:",
+    "   .\\tools\\sign-distribution.ps1 -DistributionPath <path-to-Distribution>",
+    "5) Commit JSON + .sig together, then git push.",
     "",
-    "Ссылки в манифестах уже ведут на:",
+    "File URLs in manifests already point to:",
     `https://github.com/${owner()}/${repo()}/releases/download/<tag>/<filename>`,
     "",
   ];
+  zip.file("HOW-TO-UPLOAD.txt", steps.join("\n"));
   zip.file("КАК-ЗАЛИТЬ.txt", steps.join("\n"));
 
   const blob = await zip.generateAsync({ type: "blob" });
@@ -606,8 +651,8 @@ function wireUi() {
 
   [
     "build-id", "build-version", "build-name", "build-description",
-    "build-mc", "build-forge", "build-recommended",
-    "build-manifest-url", "manifest-java", "manifest-loader-type",
+    "build-mc", "build-loader-type", "build-loader-version", "build-recommended",
+    "build-manifest-url", "manifest-java",
   ].forEach((id) => {
     const node = $(id);
     node.addEventListener("change", () => {

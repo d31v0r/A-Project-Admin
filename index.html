@@ -16,8 +16,9 @@
   <div class="app">
     <header class="topbar">
       <div class="brand">
+        <p class="brand-kicker">codexdev.ru</p>
         <strong>A-Project Admin</strong>
-        <span>кинул файлы → скачал пакет → сам залил на GitHub</span>
+        <span>файлы → пакет → Release → подпись → push</span>
       </div>
       <div class="topbar-actions">
         <button type="button" class="ghost" id="btn-load">1. Загрузить текущее</button>
@@ -84,8 +85,16 @@
                 <input id="build-mc" type="text" spellcheck="false" value="1.20.1">
               </label>
               <label>
-                <span>Forge</span>
-                <input id="build-forge" type="text" spellcheck="false" value="47.4.29">
+                <span>Загрузчик</span>
+                <select id="build-loader-type">
+                  <option value="forge">Forge</option>
+                  <option value="neoforge">NeoForge</option>
+                  <option value="fabric">Fabric</option>
+                </select>
+              </label>
+              <label>
+                <span>Версия загрузчика</span>
+                <input id="build-loader-version" type="text" spellcheck="false" value="47.4.29">
               </label>
               <label class="checkbox">
                 <input id="build-recommended" type="checkbox">
@@ -129,18 +138,15 @@
             <summary>Дополнительно</summary>
             <div class="simple-grid">
               <label>
-                <span>Java</span>
+                <span>Java major</span>
                 <input id="manifest-java" type="number" min="8" max="25" value="17">
-              </label>
-              <label>
-                <span>Loader</span>
-                <input id="manifest-loader-type" type="text" value="forge" spellcheck="false">
               </label>
               <label class="full">
                 <span>manifest_url (обычно не трогай)</span>
                 <input id="build-manifest-url" type="url" spellcheck="false">
               </label>
             </div>
+            <p class="hint">Лаунчер сейчас ставит только Forge. NeoForge/Fabric можно описать в каталоге, но Play пока откажет.</p>
           </details>
         </div>
       </main>

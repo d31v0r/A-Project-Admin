@@ -59,11 +59,20 @@ button { cursor: pointer; }
   background: rgba(8, 13, 11, .88);
   backdrop-filter: blur(10px);
 }
-.brand { display: grid; gap: 2px; }
+.brand { display: grid; gap: 3px; }
+.brand-kicker {
+  margin: 0;
+  color: #c9a24a;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
 .brand strong {
   font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   letter-spacing: .02em;
 }
 .brand span { color: var(--muted); font-size: 12px; }
@@ -107,6 +116,7 @@ button { cursor: pointer; }
 .folder-pick span { color: var(--muted); font-size: 11px; }
 .setup-grid input,
 .simple-grid input,
+.simple-grid select,
 .folder-pick select {
   width: 100%;
   min-width: 0;
@@ -118,8 +128,22 @@ button { cursor: pointer; }
 }
 .setup-grid input:focus,
 .simple-grid input:focus,
+.simple-grid select:focus,
 .folder-pick select:focus {
   border-color: rgba(234,177,45,.75);
+}
+.primary, .ghost, .build-item, .dropzone, .card {
+  transition: transform .18s ease, background-color .18s ease, border-color .18s ease, filter .18s ease;
+}
+.primary:active, .ghost:active { transform: scale(.98); }
+.card { animation: panel-in .28s ease both; }
+@keyframes panel-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .primary, .ghost, .build-item, .dropzone, .card { transition: none; }
+  .card { animation: none; }
 }
 .hint { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
 .hint code {
