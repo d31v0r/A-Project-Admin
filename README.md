@@ -1,8 +1,8 @@
 # A-Project Admin
 
-Static browser editor for A-Project game builds. Search Modrinth, drop optional local configs, download a **publish pack**, run one PowerShell script.
+Static browser editor for A-Project game builds. Search **Modrinth** / **CurseForge**, drop optional local configs, download a **publish pack**, run one PowerShell script.
 
-The site **never publishes** to GitHub. There is no backend and no token in the page.
+The site **never publishes** to GitHub. There is no backend. CurseForge API key stays in your browser `localStorage` only.
 
 **License:** [MIT](LICENSE)  
 **Live:** [codexdev.ru/A-Project-Admin](https://codexdev.ru/A-Project-Admin/) · [GitHub Pages](https://d31v0r.github.io/A-Project-Admin/)  
@@ -13,10 +13,11 @@ The site **never publishes** to GitHub. There is no backend and no token in the 
 
 1. Open the site → **1. Load current** (optional).
 2. Create/select a build (Minecraft + loader matter for Modrinth filters).
-3. Search Modrinth → **Add**. JAR stays on Modrinth CDN; Admin only stores the URL.
-4. Optionally drop local configs / custom JARs (those go to GitHub Releases).
-5. **2. Download publish pack**.
-6. Unzip and run **`publish.cmd`** from that folder. Everything happens **inside the pack folder** — no hunting for `D:\Github\...`.
+3. Paste CurseForge API key once (from [console.curseforge.com](https://console.curseforge.com/)) if you need CF search.
+4. Search Modrinth or CurseForge → **Add**. JAR stays on that CDN; Admin only stores the URL.
+5. Optionally drop local configs / custom JARs (those go to GitHub Releases).
+6. **2. Download publish pack**.
+7. Unzip and run **`publish.cmd`** from that folder. Everything happens **inside the pack folder** — no hunting for `D:\Github\...`.
 
 ```bat
 .\publish.cmd
@@ -37,7 +38,7 @@ git push origin HEAD
 4. Signs JSON with the bundled signer + key in `%USERPROFILE%\.aproject\`.
 5. Creates a **local** commit. **Does not push** — the person runs `git push` themselves.
 
-Requirements: Windows PowerShell 5.1+, `git`, signing key in `%USERPROFILE%\.aproject\`. `gh` only if the pack has local (non-Modrinth) assets. **Rust is not required.**
+Requirements: Windows PowerShell 5.1+, `git`, signing key in `%USERPROFILE%\.aproject\`. `gh` only if the pack has local (non-CDN) assets. **Rust is not required.**
 
 ## Pack layout
 
@@ -54,13 +55,14 @@ a-project-publish-<timestamp>.zip
     └── <id>-<version>/
 ```
 
-Modrinth JARs are **not** packed into the ZIP.
+CDN JARs (Modrinth / CurseForge) are **not** packed into the ZIP.
 
-## Modrinth notes
+## Modrinth / CurseForge notes
 
-- Search facets use the build’s Minecraft version and loader (`forge` / `neoforge` / `fabric`).
+- Search filters use the build’s Minecraft version and loader (`forge` / `neoforge` / `fabric`).
 - Dependencies are **not** auto-resolved — add each required mod yourself.
-- Manifest `url` points at `cdn.modrinth.com`; players download from Modrinth through the signed manifest.
+- Manifest `url` points at `cdn.modrinth.com` or `*.forgecdn.net`; players download through the signed manifest.
+- CurseForge key: [console.curseforge.com](https://console.curseforge.com/) → API Keys. Never commit the key.
 
 ## Catalog export
 

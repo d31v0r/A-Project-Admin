@@ -1,7 +1,12 @@
 const DRAFT_KEY = "a-project-admin-draft-v4";
+const CF_KEY_STORAGE = "a-project-admin-cf-api-key";
 const ALLOWED_ROOTS = ["mods", "config", "resourcepacks", "shaderpacks", "defaultconfigs", "scripts"];
 const KNOWN_LOADERS = ["forge", "neoforge", "fabric"];
 const MODRINTH_API = "https://api.modrinth.com/v2";
+const CURSEFORGE_API = "https://api.curseforge.com/v1";
+const CURSEFORGE_GAME_ID = 432;
+const CURSEFORGE_CLASS_MODS = 6;
+const CURSEFORGE_LOADERS = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 };
 const PENDING_SHA = "pending";
 
 const state = {
@@ -20,6 +25,7 @@ const $ = (id) => {
 
 let toastTimer = 0;
 let modrinthHits = [];
+let curseforgeHits = [];
 
 function emptyCatalog() {
   return { schema_version: 2, builds: [] };
@@ -134,6 +140,20 @@ function isModrinthUrl(url) {
   }
 }
 
+function isCurseForgeUrl(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "edge.forgecdn.net"
+      || host === "mediafilez.forgecdn.net"
+      || host === "media.forgecdn.net"
+      || host.endsWith(".forgecdn.net")
+      || host === "www.curseforge.com"
+      || host === "curseforge.com";
+  } catch {
+    return false;
+  }
+}
+
 function fileSource(buildId, path) {
   return state.sources[blobKey(buildId, path)] || null;
 }
@@ -142,6 +162,37 @@ function isModrinthFile(buildId, file) {
   const source = fileSource(buildId, file.path);
   if (source?.kind === "modrinth") return true;
   return isModrinthUrl(file.url || "");
+}
+
+function isCurseForgeFile(buildId, file) {
+  const source = fileSource(buildId, file.path);
+  if (source?.kind === "curseforge") return true;
+  return isCurseForgeUrl(file.url || "");
+}
+
+function isCdnFile(buildId, file) {
+  return isModrinthFile(buildId, file) || isCurseForgeFile(buildId, file);
+}
+
+function cdnLabel(buildId, file) {
+  if (isModrinthFile(buildId, file)) return "Modrinth CDN";
+  if (isCurseForgeFile(buildId, file)) return "CurseForge CDN";
+  return "Release";
+}
+
+function curseforgeApiKey() {
+  return ($("cf-api-key").value || "").trim();
+}
+
+function loadCurseForgeKey() {
+  const saved = localStorage.getItem(CF_KEY_STORAGE) || "";
+  if (saved) $("cf-api-key").value = saved;
+}
+
+function saveCurseForgeKey() {
+  const key = curseforgeApiKey();
+  if (key) localStorage.setItem(CF_KEY_STORAGE, key);
+  else localStorage.removeItem(CF_KEY_STORAGE);
 }
 
 function saveDraft() {
@@ -180,11 +231,20 @@ function loadDraft() {
       manifest.loader = { ...loaderOf(build) };
       state.manifests[build.id] = manifest;
       for (const file of manifest.files || []) {
-        if (isModrinthUrl(file.url || "") && !state.sources[blobKey(build.id, file.path)]) {
-          state.sources[blobKey(build.id, file.path)] = {
+        const key = blobKey(build.id, file.path);
+        if (state.sources[key]) continue;
+        if (isModrinthUrl(file.url || "")) {
+          state.sources[key] = {
             kind: "modrinth",
             project_id: "",
             version_id: "",
+            filename: (file.path || "").split("/").pop() || "",
+          };
+        } else if (isCurseForgeUrl(file.url || "")) {
+          state.sources[key] = {
+            kind: "curseforge",
+            project_id: "",
+            file_id: "",
             filename: (file.path || "").split("/").pop() || "",
           };
         }
@@ -278,21 +338,21 @@ function renderFiles() {
     });
     top.append(title, remove);
 
-    const modrinth = isModrinthFile(build.id, file);
+    const cdn = isCdnFile(build.id, file);
     const blob = state.blobs[blobKey(build.id, file.path)];
     const meta = document.createElement("div");
     meta.className = "file-card-meta";
     const root = (file.path || "").split("/")[0] || "mods";
     meta.textContent = [
       root,
-      modrinth ? "Modrinth CDN" : (blob ? formatBytes(blob.size) : "Release"),
+      cdn ? cdnLabel(build.id, file) : (blob ? formatBytes(blob.size) : "Release"),
       /^[0-9a-f]{64}$/.test(file.sha256 || "") ? `SHA ${file.sha256.slice(0, 8)}…` : "SHA → publish.ps1",
     ].join(" · ");
 
     const where = document.createElement("div");
     where.className = "file-card-where";
-    where.textContent = modrinth
-      ? (file.url || "cdn.modrinth.com")
+    where.textContent = cdn
+      ? (file.url || cdnLabel(build.id, file))
       : `Release ${releaseTag(build)} → ${(file.path || "").split("/").pop()}`;
 
     card.append(top, meta, where);
@@ -300,43 +360,63 @@ function renderFiles() {
   }
 }
 
-function renderModrinthHits() {
-  const list = $("modrinth-hits");
-  const empty = $("empty-modrinth");
+function renderSourceHits(listId, emptyId, hits, mapHit) {
+  const list = $(listId);
+  const empty = $(emptyId);
   list.replaceChildren();
-  if (!modrinthHits.length) {
+  if (!hits.length) {
     empty.hidden = false;
     return;
   }
   empty.hidden = true;
-  for (const hit of modrinthHits) {
+  for (const hit of hits) {
+    const mapped = mapHit(hit);
     const row = document.createElement("li");
-    row.className = "modrinth-hit";
+    row.className = "source-hit";
 
     const icon = document.createElement("img");
     icon.alt = "";
-    icon.src = hit.icon_url || "";
+    icon.src = mapped.icon || "";
     icon.loading = "lazy";
 
     const info = document.createElement("div");
     const title = document.createElement("strong");
-    title.textContent = hit.title || hit.slug || hit.project_id;
+    title.textContent = mapped.title;
     const meta = document.createElement("span");
-    meta.textContent = [
-      hit.slug,
-      hit.downloads != null ? `${formatDownloads(hit.downloads)} dl` : null,
-    ].filter(Boolean).join(" · ");
+    meta.textContent = mapped.meta;
     info.append(title, meta);
 
     const add = document.createElement("button");
     add.type = "button";
     add.className = "ghost compact";
     add.textContent = "Добавить";
-    add.addEventListener("click", () => void addModrinthProject(hit));
+    add.addEventListener("click", () => void mapped.onAdd());
 
     row.append(icon, info, add);
     list.append(row);
   }
+}
+
+function renderModrinthHits() {
+  renderSourceHits("modrinth-hits", "empty-modrinth", modrinthHits, (hit) => ({
+    icon: hit.icon_url || "",
+    title: hit.title || hit.slug || hit.project_id,
+    meta: [hit.slug, hit.downloads != null ? `${formatDownloads(hit.downloads)} dl` : null]
+      .filter(Boolean).join(" · "),
+    onAdd: () => addModrinthProject(hit),
+  }));
+}
+
+function renderCurseForgeHits() {
+  renderSourceHits("curseforge-hits", "empty-curseforge", curseforgeHits, (hit) => ({
+    icon: hit.logo?.thumbnailUrl || hit.logo?.url || "",
+    title: hit.name || String(hit.id),
+    meta: [
+      hit.slug,
+      hit.downloadCount != null ? `${formatDownloads(hit.downloadCount)} dl` : null,
+    ].filter(Boolean).join(" · "),
+    onAdd: () => addCurseForgeProject(hit),
+  }));
 }
 
 function fillEditor() {
@@ -369,7 +449,7 @@ function fillEditor() {
 }
 
 function assignFileUrl(build, file, filename) {
-  if (isModrinthFile(build.id, file)) return;
+  if (isCdnFile(build.id, file)) return;
   if (filename) file.url = releaseFileUrl(build, filename);
 }
 
@@ -610,10 +690,10 @@ function validateAll() {
       if (paths.has((file.path || "").toLowerCase())) problems.push(`${build.id}: повтор ${file.path}`);
       paths.add((file.path || "").toLowerCase());
       if (!isHttpsUrl(file.url || "")) problems.push(`${build.id}: нет HTTPS URL у ${file.path}`);
-      const modrinth = isModrinthFile(build.id, file);
-      const hashOk = /^[0-9a-f]{64}$/.test(file.sha256 || "") || (modrinth && (!file.sha256 || file.sha256 === PENDING_SHA));
+      const cdn = isCdnFile(build.id, file);
+      const hashOk = /^[0-9a-f]{64}$/.test(file.sha256 || "") || (cdn && (!file.sha256 || file.sha256 === PENDING_SHA));
       if (!hashOk) problems.push(`${build.id}: нет SHA у ${file.path}`);
-      if (!modrinth && !state.blobs[blobKey(build.id, file.path)] && !/^[0-9a-f]{64}$/.test(file.sha256 || "")) {
+      if (!cdn && !state.blobs[blobKey(build.id, file.path)] && !/^[0-9a-f]{64}$/.test(file.sha256 || "")) {
         problems.push(`${build.id}: локальный файл без байтов ${file.path}`);
       }
     }
@@ -662,11 +742,19 @@ async function importFromRemote() {
       manifest.loader = { ...loaderOf(build) };
       manifests[build.id] = manifest;
       for (const file of manifest.files || []) {
+        const key = blobKey(build.id, file.path);
         if (isModrinthUrl(file.url || "")) {
-          sources[blobKey(build.id, file.path)] = {
+          sources[key] = {
             kind: "modrinth",
             project_id: "",
             version_id: "",
+            filename: (file.path || "").split("/").pop() || "",
+          };
+        } else if (isCurseForgeUrl(file.url || "")) {
+          sources[key] = {
+            kind: "curseforge",
+            project_id: "",
+            file_id: "",
             filename: (file.path || "").split("/").pop() || "",
           };
         }
@@ -778,6 +866,122 @@ async function addModrinthProject(hit) {
   }
 }
 
+async function curseforgeFetch(path, params = {}) {
+  const key = curseforgeApiKey();
+  if (!key) throw new Error("Сначала вставь CurseForge API key в настройках сверху");
+  const url = new URL(`${CURSEFORGE_API}${path}`);
+  for (const [name, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === "") continue;
+    url.searchParams.set(name, String(value));
+  }
+  return fetchJson(url.toString(), {
+    headers: {
+      Accept: "application/json",
+      "x-api-key": key,
+    },
+  });
+}
+
+async function searchCurseForge() {
+  flushEditorToState();
+  const build = selectedBuild();
+  if (!build) {
+    toast("Сначала выбери сборку", true);
+    return;
+  }
+  const query = $("curseforge-query").value.trim();
+  if (!query) {
+    toast("Введи название мода", true);
+    return;
+  }
+  const loader = loaderOf(build);
+  const modLoaderType = CURSEFORGE_LOADERS[loader.type];
+  if (modLoaderType == null) {
+    toast(`CurseForge не знает loader ${loader.type}`, true);
+    return;
+  }
+  setStatus("CurseForge…", query);
+  try {
+    const payload = await curseforgeFetch("/mods/search", {
+      gameId: CURSEFORGE_GAME_ID,
+      classId: CURSEFORGE_CLASS_MODS,
+      searchFilter: query,
+      gameVersion: build.minecraft_version,
+      modLoaderType,
+      sortField: 2,
+      sortOrder: "desc",
+      pageSize: 12,
+      index: 0,
+    });
+    curseforgeHits = Array.isArray(payload.data) ? payload.data : [];
+    renderCurseForgeHits();
+    setStatus("CurseForge", `${curseforgeHits.length} результатов`, "ok");
+    if (!curseforgeHits.length) toast("Ничего не нашлось под MC/loader сборки", true);
+  } catch (error) {
+    setStatus("CurseForge ошибка", "", "bad");
+    toast(String(error.message || error), true);
+  }
+}
+
+function pickCurseForgeFile(files) {
+  const list = Array.isArray(files) ? files : [];
+  return list.find((entry) => entry.downloadUrl && entry.fileName) || list[0] || null;
+}
+
+async function addCurseForgeProject(hit) {
+  flushEditorToState();
+  const build = selectedBuild();
+  if (!build) {
+    toast("Сначала выбери сборку", true);
+    return;
+  }
+  const loader = loaderOf(build);
+  const modLoaderType = CURSEFORGE_LOADERS[loader.type];
+  const modId = hit.id;
+  setStatus("Файл CurseForge…", hit.name || String(modId));
+  try {
+    const payload = await curseforgeFetch(`/mods/${encodeURIComponent(modId)}/files`, {
+      gameVersion: build.minecraft_version,
+      modLoaderType,
+      pageSize: 20,
+      index: 0,
+    });
+    const file = pickCurseForgeFile(payload.data);
+    if (!file?.downloadUrl || !file?.fileName) {
+      throw new Error(`Нет файла для ${loader.type} / ${build.minecraft_version}`);
+    }
+    const path = suggestPath(file.fileName, "mods");
+    const key = blobKey(build.id, path);
+    const manifest = ensureManifest(build.id);
+    const entry = {
+      path,
+      url: file.downloadUrl,
+      sha256: PENDING_SHA,
+    };
+    const existing = manifest.files.find((item) => item.path === path);
+    if (existing) {
+      existing.url = entry.url;
+      existing.sha256 = PENDING_SHA;
+    } else {
+      manifest.files.push(entry);
+    }
+    delete state.blobs[key];
+    state.sources[key] = {
+      kind: "curseforge",
+      project_id: String(modId),
+      file_id: String(file.id || ""),
+      filename: file.fileName,
+    };
+    renderFiles();
+    renderBuildList();
+    setStatus("Мод добавлен", file.fileName, "ok");
+    toast(`${hit.name || file.fileName} → mods/`);
+  } catch (error) {
+    setStatus("CurseForge ошибка", "", "bad");
+    toast(String(error.message || error), true);
+  }
+}
+
 function stableStringify(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
@@ -786,7 +990,7 @@ function draftManifestForExport(build) {
   const manifest = structuredClone(ensureManifest(build.id));
   manifest.loader = { ...loaderOf(build) };
   for (const file of manifest.files) {
-    if (isModrinthFile(build.id, file) && (!file.sha256 || file.sha256 === PENDING_SHA)) {
+    if (isCdnFile(build.id, file) && (!file.sha256 || file.sha256 === PENDING_SHA)) {
       file.sha256 = PENDING_SHA;
     }
   }
@@ -806,6 +1010,13 @@ function buildSourcesExport() {
           kind: "modrinth",
           project_id: "",
           version_id: "",
+          filename: (file.path || "").split("/").pop() || "",
+        };
+      } else if (isCurseForgeUrl(file.url || "")) {
+        payload[key] = {
+          kind: "curseforge",
+          project_id: "",
+          file_id: "",
           filename: (file.path || "").split("/").pop() || "",
         };
       } else {
@@ -943,10 +1154,12 @@ function generatePublishScript() {
     "  return $null",
     "}",
     "",
-    "function Test-ModrinthUrl([string]$Url) {",
+    "function Test-CdnUrl([string]$Url) {",
     "  try {",
     "    $hostName = ([uri]$Url).Host.ToLowerInvariant()",
-    '    return ($hostName -eq "cdn.modrinth.com") -or $hostName.EndsWith(".modrinth.com")',
+    '    if (($hostName -eq "cdn.modrinth.com") -or $hostName.EndsWith(".modrinth.com")) { return $true }',
+    '    if ($hostName.EndsWith(".forgecdn.net") -or ($hostName -eq "www.curseforge.com") -or ($hostName -eq "curseforge.com")) { return $true }',
+    "    return $false",
     "  } catch {",
     "    return $false",
     "  }",
@@ -962,9 +1175,9 @@ function generatePublishScript() {
     "",
     "  foreach ($file in $manifest.files) {",
     "    $source = Get-Source $build.id $file.path",
-    '    $isModrinth = ((($null -ne $source) -and ($source.kind -eq "modrinth")) -or (Test-ModrinthUrl ([string]$file.url)))',
-    "    if ($isModrinth) {",
-    '      Write-Info ("Modrinth hash: {0}" -f $file.path)',
+    '    $isCdn = ((($null -ne $source) -and (($source.kind -eq "modrinth") -or ($source.kind -eq "curseforge"))) -or (Test-CdnUrl ([string]$file.url)))',
+    "    if ($isCdn) {",
+    '      Write-Info ("CDN hash: {0}" -f $file.path)',
     "      $tmp = Join-Path $WorkRoot ([IO.Path]::GetFileName($file.path))",
     "      Invoke-WebRequest -Uri $file.url -OutFile $tmp -UserAgent $UserAgent -UseBasicParsing",
     "      $file | Add-Member -NotePropertyName sha256 -NotePropertyValue (Get-FileSha256 $tmp) -Force",
@@ -1086,7 +1299,7 @@ async function exportPack() {
     zip.file(`pack/manifests/${build.id}.json`, stableStringify(manifest));
     const tag = releaseTag(build);
     for (const file of manifest.files) {
-      if (isModrinthFile(build.id, file)) continue;
+      if (isCdnFile(build.id, file)) continue;
       const filename = file.path.split("/").pop();
       const blob = state.blobs[blobKey(build.id, file.path)];
       if (blob?.buffer) {
@@ -1144,6 +1357,15 @@ function wireUi() {
       void searchModrinth();
     }
   });
+  $("btn-curseforge-search").addEventListener("click", () => void searchCurseForge());
+  $("curseforge-query").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void searchCurseForge();
+    }
+  });
+  $("cf-api-key").addEventListener("change", saveCurseForgeKey);
+  $("cf-api-key").addEventListener("blur", saveCurseForgeKey);
   $("file-picker").addEventListener("change", () => {
     const files = [...($("file-picker").files || [])];
     if (files.length) void ingestLocalFiles(files);
@@ -1189,6 +1411,7 @@ function wireUi() {
 
 function boot() {
   wireUi();
+  loadCurseForgeKey();
   const restored = loadDraft();
   if (!restored) {
     state.catalog = emptyCatalog();
@@ -1197,6 +1420,7 @@ function boot() {
     state.selectedId = "";
   }
   renderModrinthHits();
+  renderCurseForgeHits();
   renderAll();
   setStatus(restored ? "Черновик восстановлен" : "Готово", restored ? "localStorage" : "");
 }
