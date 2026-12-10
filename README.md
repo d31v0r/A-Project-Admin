@@ -59,10 +59,11 @@ CDN JARs (Modrinth / CurseForge) are **not** packed into the ZIP.
 
 ## Modrinth / CurseForge notes
 
-- Search filters use the build’s Minecraft version and loader (`forge` / `neoforge` / `fabric`).
+- Modrinth: text search filtered by the build’s Minecraft version and loader.
+- CurseForge: many API keys cannot call `/mods/search`. Admin accepts **Project ID** or mod URL / slug, then loads files for the build’s MC + loader.
 - Dependencies are **not** auto-resolved — add each required mod yourself.
 - Manifest `url` points at `cdn.modrinth.com` or `*.forgecdn.net`; players download through the signed manifest.
-- CurseForge key: [console.curseforge.com](https://console.curseforge.com/) → API Keys. Never commit the key.
+- CurseForge Core key: [console.curseforge.com](https://console.curseforge.com/) → API Keys (`$2a$10$…`). Account **My API Tokens** (UUID) are for uploading your own mods only — they will not work here. Never commit the key.
 
 ## Catalog export
 

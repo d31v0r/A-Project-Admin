@@ -5,7 +5,6 @@ const KNOWN_LOADERS = ["forge", "neoforge", "fabric"];
 const MODRINTH_API = "https://api.modrinth.com/v2";
 const CURSEFORGE_API = "https://api.curseforge.com/v1";
 const CURSEFORGE_GAME_ID = 432;
-const CURSEFORGE_CLASS_MODS = 6;
 const CURSEFORGE_LOADERS = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 };
 const PENDING_SHA = "pending";
 
@@ -181,7 +180,10 @@ function cdnLabel(buildId, file) {
 }
 
 function curseforgeApiKey() {
-  return ($("cf-api-key").value || "").trim();
+  return ($("cf-api-key").value || "")
+    .trim()
+    .replace(/^["']+|["']+$/g, "")
+    .replace(/\s+/g, "");
 }
 
 function loadCurseForgeKey() {
@@ -711,7 +713,14 @@ function validateAll() {
 
 async function fetchJson(url, init = {}) {
   const response = await fetch(url, { cache: "no-store", ...init });
-  if (!response.ok) throw new Error(`Не удалось загрузить (${response.status})`);
+  if (!response.ok) {
+    let detail = "";
+    try { detail = (await response.text()).trim(); } catch { /* ignore */ }
+    if (response.status === 403) {
+      throw new Error(detail || "403: ключ отклонён или метод недоступен для этого ключа");
+    }
+    throw new Error(detail || `Не удалось загрузить (${response.status})`);
+  }
   return response.json();
 }
 
@@ -882,6 +891,35 @@ async function curseforgeFetch(path, params = {}) {
   });
 }
 
+function parseCurseForgeRef(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return null;
+  if (/^\d+$/.test(text)) return { kind: "id", value: text };
+  try {
+    const url = new URL(text);
+    const idParam = url.searchParams.get("projectId") || url.searchParams.get("id");
+    if (idParam && /^\d+$/.test(idParam)) return { kind: "id", value: idParam };
+    const pathMatch = url.pathname.match(/\/(?:minecraft\/)?(?:mc-mods|modpacks|texture-packs|worlds|customization|bukkit-plugins)\/([^/?#]+)/i);
+    if (pathMatch?.[1] && /^\d+$/.test(pathMatch[1])) return { kind: "id", value: pathMatch[1] };
+    if (pathMatch?.[1]) return { kind: "slug", value: decodeURIComponent(pathMatch[1]) };
+  } catch {
+    /* not a URL */
+  }
+  if (/^[a-z0-9_-]+$/i.test(text)) return { kind: "slug", value: text };
+  return null;
+}
+
+async function resolveCurseForgeModId(ref) {
+  if (ref.kind === "id") return Number(ref.value);
+  setStatus("CurseForge slug…", ref.value);
+  const payload = await fetchJson(`https://api.cfwidget.com/minecraft/mc-mods/${encodeURIComponent(ref.value)}`);
+  const modId = Number(payload?.id);
+  if (!Number.isFinite(modId) || modId <= 0) {
+    throw new Error(`Не удалось найти Project ID для slug «${ref.value}»`);
+  }
+  return modId;
+}
+
 async function searchCurseForge() {
   flushEditorToState();
   const build = selectedBuild();
@@ -890,33 +928,26 @@ async function searchCurseForge() {
     return;
   }
   const query = $("curseforge-query").value.trim();
-  if (!query) {
-    toast("Введи название мода", true);
+  const ref = parseCurseForgeRef(query);
+  if (!ref) {
+    toast("Нужен Project ID (число) или ссылка на мод CurseForge", true);
     return;
   }
   const loader = loaderOf(build);
-  const modLoaderType = CURSEFORGE_LOADERS[loader.type];
-  if (modLoaderType == null) {
+  if (CURSEFORGE_LOADERS[loader.type] == null) {
     toast(`CurseForge не знает loader ${loader.type}`, true);
     return;
   }
   setStatus("CurseForge…", query);
   try {
-    const payload = await curseforgeFetch("/mods/search", {
-      gameId: CURSEFORGE_GAME_ID,
-      classId: CURSEFORGE_CLASS_MODS,
-      searchFilter: query,
-      gameVersion: build.minecraft_version,
-      modLoaderType,
-      sortField: 2,
-      sortOrder: "desc",
-      pageSize: 12,
-      index: 0,
-    });
-    curseforgeHits = Array.isArray(payload.data) ? payload.data : [];
+    const modId = await resolveCurseForgeModId(ref);
+    const payload = await curseforgeFetch(`/mods/${encodeURIComponent(modId)}`);
+    const mod = payload?.data;
+    if (!mod?.id) throw new Error(`Мод ${modId} не найден`);
+    curseforgeHits = [mod];
     renderCurseForgeHits();
-    setStatus("CurseForge", `${curseforgeHits.length} результатов`, "ok");
-    if (!curseforgeHits.length) toast("Ничего не нашлось под MC/loader сборки", true);
+    setStatus("CurseForge", mod.name || String(mod.id), "ok");
+    await addCurseForgeProject(mod);
   } catch (error) {
     setStatus("CurseForge ошибка", "", "bad");
     toast(String(error.message || error), true);
