@@ -18,18 +18,14 @@
       <div class="brand">
         <p class="brand-kicker">codexdev.ru</p>
         <strong>A-Project Admin</strong>
-        <span>Modrinth / CurseForge → pack → подпись → push</span>
       </div>
       <div class="topbar-actions">
-        <button type="button" class="ghost" id="btn-load">1. Загрузить текущее</button>
-        <button type="button" class="primary" id="btn-pack">2. Скачать publish pack</button>
+        <button type="button" class="ghost" id="btn-load">Загрузить</button>
+        <button type="button" class="primary" id="btn-pack">Скачать pack</button>
       </div>
     </header>
 
-    <p class="security-banner" role="note">
-      Сайт <strong>ничего не публикует</strong>. Моды с Modrinth / CurseForge остаются на их CDN.
-      Скачай pack → <code>publish.cmd</code> — SHA-256, подпись JSON. Push в Distribution делаешь сам.
-    </p>
+    <p class="security-banner" role="note">Сайт ничего не публикует</p>
 
     <section class="setup-card" aria-label="Настройки репозитория">
       <div class="setup-grid">
@@ -38,19 +34,18 @@
           <input id="gh-owner" type="text" spellcheck="false" value="d31v0r">
         </label>
         <label>
-          <span>Репозиторий Distribution</span>
+          <span>Репозиторий</span>
           <input id="gh-repo" type="text" spellcheck="false" value="A-Project-Distribution">
         </label>
         <label>
-          <span>Ветка JSON</span>
+          <span>Ветка</span>
           <input id="gh-branch" type="text" spellcheck="false" value="main">
         </label>
         <label class="full">
-          <span>CurseForge API key <a class="inline-link" href="https://console.curseforge.com/" target="_blank" rel="noopener noreferrer">console.curseforge.com</a> · только в этом браузере</span>
-          <input id="cf-api-key" type="password" spellcheck="false" autocomplete="off" placeholder="Вставь ключ — сохранится в localStorage">
+          <span>CurseForge API key <a class="inline-link" href="https://console.curseforge.com/" target="_blank" rel="noopener noreferrer">console</a></span>
+          <input id="cf-api-key" type="password" spellcheck="false" autocomplete="off" placeholder="localStorage">
         </label>
       </div>
-      <p class="hint">Локальные файлы уйдут в Release <code id="release-preview">main-1.0.0</code>. CDN-моды — без перезаливки. <code>publish.cmd</code> подписывает локально; <strong>push сам</strong>.</p>
     </section>
 
     <div class="workspace">
@@ -63,7 +58,7 @@
       </aside>
 
       <main class="editor-pane">
-        <p class="empty-state" id="empty-state">Нажми «Загрузить текущее» или создай сборку.</p>
+        <p class="empty-state" id="empty-state">Загрузи или создай сборку</p>
 
         <div id="editor" hidden>
           <section class="card">
@@ -77,7 +72,7 @@
                 <input id="build-name" type="text" placeholder="Основная сборка">
               </label>
               <label>
-                <span>Короткий ID</span>
+                <span>ID</span>
                 <input id="build-id" type="text" spellcheck="false" placeholder="main">
               </label>
               <label>
@@ -102,20 +97,20 @@
               </label>
               <label class="checkbox">
                 <input id="build-recommended" type="checkbox">
-                <span>Показывать первой</span>
+                <span>Первой</span>
               </label>
               <label class="full">
                 <span>Описание</span>
-                <input id="build-description" type="text" placeholder="Коротко для игрока">
+                <input id="build-description" type="text" placeholder="Для игрока">
               </label>
             </div>
           </section>
 
           <section class="card">
             <div class="card-head">
-              <h2>Файлы сборки</h2>
+              <h2>Файлы</h2>
               <label class="folder-pick">
-                <span>Куда класть локальные</span>
+                <span>Папка</span>
                 <select id="files-root">
                   <option value="mods">mods</option>
                   <option value="config">config</option>
@@ -131,39 +126,36 @@
               <div class="source-box source-box--modrinth">
                 <div class="source-head">
                   <strong>Modrinth</strong>
-                  <span>MC + loader сборки. Зависимости — вручную.</span>
                 </div>
                 <div class="source-search">
                   <input id="modrinth-query" type="search" placeholder="AppleSkin, JEI…" spellcheck="false">
                   <button type="button" class="ghost compact" id="btn-modrinth-search">Найти</button>
                 </div>
                 <ul class="source-hits" id="modrinth-hits"></ul>
-                <p class="source-empty" id="empty-modrinth">Введи запрос и нажми «Найти».</p>
+                <p class="source-empty" id="empty-modrinth" hidden></p>
               </div>
 
               <div class="source-box source-box--curseforge">
                 <div class="source-head">
                   <strong>CurseForge</strong>
-                  <span>Search у ключа закрыт — вставь Project ID или ссылку на мод. MC + loader из сборки.</span>
                 </div>
                 <div class="source-search">
-                  <input id="curseforge-query" type="search" placeholder="238222 или https://www.curseforge.com/minecraft/mc-mods/jei" spellcheck="false">
+                  <input id="curseforge-query" type="search" placeholder="Project ID или ссылка" spellcheck="false">
                   <button type="button" class="ghost compact" id="btn-curseforge-search">Добавить</button>
                 </div>
                 <ul class="source-hits" id="curseforge-hits"></ul>
-                <p class="source-empty" id="empty-curseforge">Project ID справа на странице мода на CurseForge.</p>
+                <p class="source-empty" id="empty-curseforge" hidden></p>
               </div>
             </div>
 
             <div class="dropzone" id="dropzone">
-              <strong>Или локальные файлы (конфиги / свои JAR)</strong>
-              <span>Уйдут в GitHub Release. CDN-моды выше — без перезаливки.</span>
+              <strong>Локальные файлы</strong>
               <input id="file-picker" type="file" multiple hidden>
-              <button type="button" class="ghost compact" id="btn-pick-files">Выбрать файлы</button>
+              <button type="button" class="ghost compact" id="btn-pick-files">Выбрать</button>
             </div>
 
             <ul class="file-cards" id="file-cards"></ul>
-            <p class="empty-files" id="empty-files">Пока пусто — найди мод на Modrinth / CurseForge или добавь файлы.</p>
+            <p class="empty-files" id="empty-files">Пусто</p>
           </section>
 
           <details class="advanced">
@@ -174,11 +166,11 @@
                 <input id="manifest-java" type="number" min="8" max="25" value="17">
               </label>
               <label class="full">
-                <span>manifest_url (обычно не трогай)</span>
+                <span>manifest_url</span>
                 <input id="build-manifest-url" type="url" spellcheck="false">
               </label>
             </div>
-            <p class="hint">Лаунчер сейчас ставит только Forge. NeoForge/Fabric можно описать в каталоге, но Play пока откажет.</p>
+            <p class="hint">Release: <code id="release-preview">main-1.0.0</code>. Play сейчас только Forge.</p>
           </details>
         </div>
       </main>

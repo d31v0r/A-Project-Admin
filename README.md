@@ -11,12 +11,12 @@ The site **never publishes** to GitHub. There is no backend. CurseForge API key 
 
 ## Simple workflow
 
-1. Open the site → **1. Load current** (optional).
+1. Open the site → **Load** (optional).
 2. Create/select a build (Minecraft + loader matter for Modrinth filters).
 3. Paste CurseForge API key once (from [console.curseforge.com](https://console.curseforge.com/)) if you need CF search.
 4. Search Modrinth or CurseForge → **Add**. JAR stays on that CDN; Admin only stores the URL.
 5. Optionally drop local configs / custom JARs (those go to GitHub Releases).
-6. **2. Download publish pack**.
+6. **Download pack**.
 7. Unzip and run **`publish.cmd`** from that folder. Everything happens **inside the pack folder** — no hunting for `D:\Github\...`.
 
 ```bat

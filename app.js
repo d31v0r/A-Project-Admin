@@ -211,7 +211,7 @@ function saveDraft() {
   };
   localStorage.setItem(DRAFT_KEY, JSON.stringify(payload));
   setStatus("Черновик сохранён", new Date().toLocaleTimeString("ru-RU"), "ok");
-  toast("Черновик сохранён в этом браузере");
+  toast("Черновик сохранён");
 }
 
 function loadDraft() {
@@ -624,7 +624,7 @@ async function ingestLocalFiles(fileList) {
   renderBuildList();
   updateReleasePreview();
   setStatus("Файлы добавлены", `${fileList.length}`, "ok");
-  toast(`Готово: ${fileList.length}. Локальные → Release через publish.ps1.`);
+  toast(`Добавлено: ${fileList.length}`);
 }
 
 function isHttpsUrl(value) {
@@ -1406,7 +1406,7 @@ async function exportPack() {
   URL.revokeObjectURL(link.href);
   saveDraft();
   setStatus("Pack скачан", "publish.cmd + JSON", "ok");
-  toast("Скачан publish pack. Запусти publish.cmd");
+  toast("Pack скачан — publish.cmd");
 }
 
 function wireUi() {
