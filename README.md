@@ -39,7 +39,7 @@ git push origin HEAD
 5. Signs JSON with the bundled signer + key in `%USERPROFILE%\.aproject\`.
 6. Creates a **local** commit. **Does not push** — the person runs `git push` themselves.
 
-Requirements: Windows PowerShell 5.1+, `git`, signing key in `%USERPROFILE%\.aproject\`. `gh` only if the pack has local (non-CDN) assets. **Rust is not required.**
+Requirements: Windows PowerShell 5.1+, `git`, signing key in `%USERPROFILE%\.aproject\` (exact folder: `C:\Users\<you>\.aproject\`, not `C:\Users\<you>.aproject\`). Files: `distribution-ed25519.private` + `distribution-ed25519.public`. `gh` only if the pack has local (non-CDN) assets. **Rust is not required.**
 
 ## Pack layout
 

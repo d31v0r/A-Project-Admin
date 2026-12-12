@@ -191,6 +191,15 @@ test("publish script drops stale manifests and ignores curseforge pages", () => 
   assert.doesNotMatch(validators, /curseforge\.com/);
 });
 
+test("signing key paths use Path.Combine under UserProfile .aproject", () => {
+  const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(source, /GetFolderPath\('UserProfile'\)/);
+  assert.match(source, /\[IO\.Path\]::Combine\(\$AprojectDir, 'distribution-ed25519\.private'\)/);
+  assert.match(source, /\[IO\.Path\]::Combine\(\$AprojectDir, 'distribution-ed25519\.public'\)/);
+  assert.doesNotMatch(source, /Join-Path \$HOME/);
+  assert.doesNotMatch(source, /\$HOME\.aproject/);
+});
+
 test("cdn temp download avoids powershell wildcard filenames", () => {
   const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   const cdnBlockStart = source.indexOf('Write-Info ("CDN hash: {0}" -f $file.path)');
