@@ -1,6 +1,5 @@
 const DRAFT_KEY = "a-project-admin-draft-v4";
 const CF_KEY_STORAGE = "a-project-admin-cf-api-key";
-const ALLOWED_ROOTS = ["mods", "config", "resourcepacks", "shaderpacks", "defaultconfigs", "scripts"];
 const KNOWN_LOADERS = ["forge", "neoforge", "fabric"];
 const MODRINTH_API = "https://api.modrinth.com/v2";
 const CURSEFORGE_API = "https://api.curseforge.com/v1";
@@ -130,42 +129,11 @@ function blobKey(buildId, path) {
   return `${buildId}::${path}`;
 }
 
-function isModrinthUrl(url) {
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    return host === "cdn.modrinth.com" || host.endsWith(".modrinth.com");
-  } catch {
-    return false;
-  }
-}
-
-function isCurseForgeUrl(url) {
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    return host === "edge.forgecdn.net"
-      || host === "mediafilez.forgecdn.net"
-      || host === "media.forgecdn.net"
-      || host.endsWith(".forgecdn.net")
-      || host === "www.curseforge.com"
-      || host === "curseforge.com";
-  } catch {
-    return false;
-  }
-}
-
-function fileSource(buildId, path) {
-  return state.sources[blobKey(buildId, path)] || null;
-}
-
 function isModrinthFile(buildId, file) {
-  const source = fileSource(buildId, file.path);
-  if (source?.kind === "modrinth") return true;
   return isModrinthUrl(file.url || "");
 }
 
 function isCurseForgeFile(buildId, file) {
-  const source = fileSource(buildId, file.path);
-  if (source?.kind === "curseforge") return true;
   return isCurseForgeUrl(file.url || "");
 }
 
@@ -627,28 +595,6 @@ async function ingestLocalFiles(fileList) {
   toast(`Добавлено: ${fileList.length}`);
 }
 
-function isHttpsUrl(value) {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-function validateManagedPath(value) {
-  if (!value || value.includes("\\") || value.includes(":") || value.startsWith("/")) {
-    return `Плохой путь: ${value}`;
-  }
-  const parts = value.split("/");
-  if (parts.length < 2 || parts.some((part) => !part || part === "." || part === "..")) {
-    return `Путь должен быть внутри папки: ${value}`;
-  }
-  const root = parts[0].toLowerCase();
-  if (!ALLOWED_ROOTS.includes(root)) return `Нельзя класть в ${root}/`;
-  if (root === "mods" && !value.toLowerCase().endsWith(".jar")) return `В mods/ нужен .jar`;
-  return "";
-}
-
 function validateAll() {
   flushEditorToState();
   for (const build of state.catalog.builds) {
@@ -663,43 +609,7 @@ function validateAll() {
   renderBuildList();
   updateReleasePreview();
 
-  const problems = [];
-  if (!state.catalog.builds.length) problems.push("Нет ни одной сборки");
-
-  const ids = new Set();
-  for (const build of state.catalog.builds) {
-    if (!build.id || build.id.length > 48 || !/^[A-Za-z0-9_-]+$/.test(build.id)) {
-      problems.push(`Странный ID: ${build.id}`);
-    }
-    if (ids.has(build.id.toLowerCase())) problems.push(`Дубликат ID: ${build.id}`);
-    ids.add(build.id.toLowerCase());
-    if (!build.name?.trim()) problems.push(`Нет названия у ${build.id}`);
-    if (!build.version?.trim()) problems.push(`Нет версии у ${build.id}`);
-    const loader = loaderOf(build);
-    if (!KNOWN_LOADERS.includes(loader.type)) problems.push(`Неизвестный loader у ${build.id}`);
-    if (!loader.version?.trim()) problems.push(`Нет версии loader у ${build.id}`);
-
-    const manifest = state.manifests[build.id];
-    if (!manifest) {
-      problems.push(`Нет манифеста у ${build.id}`);
-      continue;
-    }
-    if (!manifest.files.length) problems.push(`В сборке ${build.id} нет файлов`);
-    const paths = new Set();
-    for (const file of manifest.files) {
-      const pathError = validateManagedPath(file.path || "");
-      if (pathError) problems.push(`${build.id}: ${pathError}`);
-      if (paths.has((file.path || "").toLowerCase())) problems.push(`${build.id}: повтор ${file.path}`);
-      paths.add((file.path || "").toLowerCase());
-      if (!isHttpsUrl(file.url || "")) problems.push(`${build.id}: нет HTTPS URL у ${file.path}`);
-      const cdn = isCdnFile(build.id, file);
-      const hashOk = /^[0-9a-f]{64}$/.test(file.sha256 || "") || (cdn && (!file.sha256 || file.sha256 === PENDING_SHA));
-      if (!hashOk) problems.push(`${build.id}: нет SHA у ${file.path}`);
-      if (!cdn && !state.blobs[blobKey(build.id, file.path)] && !/^[0-9a-f]{64}$/.test(file.sha256 || "")) {
-        problems.push(`${build.id}: локальный файл без байтов ${file.path}`);
-      }
-    }
-  }
+  const problems = collectExportProblems(state.catalog, state.manifests);
 
   if (problems.length) {
     setStatus("Нужно поправить", `${problems.length}`, "bad");
@@ -724,6 +634,25 @@ async function fetchJson(url, init = {}) {
   return response.json();
 }
 
+async function missingSignatureLabel(url) {
+  const sigUrl = `${url}.sig`;
+  let label = sigUrl;
+  try {
+    label = new URL(sigUrl).pathname.split("/").filter(Boolean).slice(-2).join("/");
+  } catch {
+    label = sigUrl;
+  }
+  try {
+    const response = await fetch(sigUrl, { cache: "no-store" });
+    if (!response.ok) return label;
+    const body = (await response.text()).trim();
+    if (!body) return label;
+    return "";
+  } catch {
+    return label;
+  }
+}
+
 async function importFromRemote() {
   flushEditorToState();
   const catalogUrl = defaultCatalogUrl();
@@ -731,11 +660,16 @@ async function importFromRemote() {
   try {
     const catalog = await fetchJson(catalogUrl);
     if (!Array.isArray(catalog.builds)) throw new Error("В каталоге нет списка сборок");
+    const missingSigs = [];
+    const catalogSig = await missingSignatureLabel(catalogUrl);
+    if (catalogSig) missingSigs.push(catalogSig);
     const manifests = Object.create(null);
     for (const build of catalog.builds) {
       const manifestUrl = build.manifest_url || defaultManifestUrl(build.id);
       try {
         manifests[build.id] = await fetchJson(manifestUrl);
+        const manifestSig = await missingSignatureLabel(manifestUrl);
+        if (manifestSig) missingSigs.push(manifestSig);
       } catch {
         manifests[build.id] = emptyManifest(build);
         toast(`Манифест ${build.id} не найден — будет новый`, true);
@@ -776,7 +710,8 @@ async function importFromRemote() {
     refreshAllUrls();
     renderAll();
     setStatus("Загружено", `${state.catalog.builds.length} сборок`, "ok");
-    toast("Текущее состояние подтянуто с GitHub");
+    if (missingSigs.length) toast(`Нет подписи: ${missingSigs.join(", ")}`, true);
+    else toast("Текущее состояние подтянуто с GitHub");
   } catch (error) {
     setStatus("Не загрузилось", "", "bad");
     toast(String(error.message || error), true);
@@ -1166,30 +1101,16 @@ function generatePublishScript() {
     "New-Item -ItemType Directory -Force -Path $WorkRoot | Out-Null",
     '$catalogPath = Join-Path $DraftRoot "catalog\\index.json"',
     "$catalog = Get-Content -LiteralPath $catalogPath -Raw -Encoding UTF8 | ConvertFrom-Json",
-    '$sourcesPath = Join-Path $DraftRoot "sources.json"',
-    "$sources = @{}",
-    "if (Test-Path $sourcesPath) {",
-    "  $sourcesJson = Get-Content -LiteralPath $sourcesPath -Raw -Encoding UTF8 | ConvertFrom-Json",
-    "  foreach ($prop in $sourcesJson.PSObject.Properties) {",
-    "    $sources[$prop.Name] = $prop.Value",
-    "  }",
-    "}",
     "",
     "function Get-FileSha256([string]$Path) {",
     "  return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()",
-    "}",
-    "",
-    "function Get-Source($BuildId, $Path) {",
-    '  $key = "$BuildId::$Path"',
-    "  if ($sources.ContainsKey($key)) { return $sources[$key] }",
-    "  return $null",
     "}",
     "",
     "function Test-CdnUrl([string]$Url) {",
     "  try {",
     "    $hostName = ([uri]$Url).Host.ToLowerInvariant()",
     '    if (($hostName -eq "cdn.modrinth.com") -or $hostName.EndsWith(".modrinth.com")) { return $true }',
-    '    if ($hostName.EndsWith(".forgecdn.net") -or ($hostName -eq "www.curseforge.com") -or ($hostName -eq "curseforge.com")) { return $true }',
+    '    if (($hostName -eq "forgecdn.net") -or $hostName.EndsWith(".forgecdn.net")) { return $true }',
     "    return $false",
     "  } catch {",
     "    return $false",
@@ -1205,14 +1126,16 @@ function generatePublishScript() {
     '  $tag = "{0}-{1}" -f $build.id, $build.version',
     "",
     "  foreach ($file in $manifest.files) {",
-    "    $source = Get-Source $build.id $file.path",
-    '    $isCdn = ((($null -ne $source) -and (($source.kind -eq "modrinth") -or ($source.kind -eq "curseforge"))) -or (Test-CdnUrl ([string]$file.url)))',
+    '    $isCdn = Test-CdnUrl ([string]$file.url)',
     "    if ($isCdn) {",
     '      Write-Info ("CDN hash: {0}" -f $file.path)',
-    "      $tmp = Join-Path $WorkRoot ([IO.Path]::GetFileName($file.path))",
-    "      Invoke-WebRequest -Uri $file.url -OutFile $tmp -UserAgent $UserAgent -UseBasicParsing",
-    "      $file | Add-Member -NotePropertyName sha256 -NotePropertyValue (Get-FileSha256 $tmp) -Force",
-    "      Remove-Item -LiteralPath $tmp -Force",
+    '      $tmp = Join-Path $WorkRoot ("{0}.bin" -f [guid]::NewGuid().ToString("N"))',
+    "      try {",
+    "        Invoke-WebRequest -Uri $file.url -OutFile $tmp -UserAgent $UserAgent -UseBasicParsing",
+    "        $file | Add-Member -NotePropertyName sha256 -NotePropertyValue (Get-FileSha256 $tmp) -Force",
+    "      } finally {",
+    "        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }",
+    "      }",
     "      continue",
     "    }",
     "",
@@ -1301,6 +1224,25 @@ function generatePublishScript() {
     "  Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $destManifests $_.Name) -Force",
     "}",
     "",
+    '$packedManifestNames = @(Get-ChildItem -LiteralPath (Join-Path $DraftRoot "manifests") -Filter *.json -File | ForEach-Object { $_.Name })',
+    '$staleManifestPaths = New-Object System.Collections.Generic.List[string]',
+    'Get-ChildItem -LiteralPath $destManifests -File | ForEach-Object {',
+    '  $jsonName = $null',
+    '  if ($_.Name.EndsWith(".json.sig", [StringComparison]::OrdinalIgnoreCase)) {',
+    '    $jsonName = $_.Name.Substring(0, $_.Name.Length - 4)',
+    '  } elseif ($_.Name.EndsWith(".json", [StringComparison]::OrdinalIgnoreCase)) {',
+    '    $jsonName = $_.Name',
+    '  } else {',
+    '    return',
+    '  }',
+    '  if ($packedManifestNames -contains $jsonName) { return }',
+    '  $rel = "manifests/{0}" -f $_.Name',
+    '  $tracked = @(git -C $DistributionPath ls-files -- $rel | Where-Object { $_ })',
+    '  if ($tracked.Count -gt 0) { [void]$staleManifestPaths.Add($rel) }',
+    '  Write-Info ("Removing stale manifest: {0}" -f $rel)',
+    '  Remove-Item -LiteralPath $_.FullName -Force',
+    '}',
+    "",
     'Write-Info "Signing with bundled signer (no Rust)..."',
     "Sign-DistributionJson",
     "",
@@ -1322,6 +1264,9 @@ function generatePublishScript() {
     '    $paths.Add("news/index.json.sig") | Out-Null',
     '    if (-not (Test-Path -LiteralPath "news/index.json.sig")) { throw "Missing news/index.json.sig after signing" }',
     "  }",
+    '  foreach ($staleRel in $staleManifestPaths) {',
+    '    if (-not $paths.Contains($staleRel)) { [void]$paths.Add($staleRel) }',
+    '  }',
     "  $pathArray = @($paths)",
     "  git add -- $pathArray",
     "  $pending = git status --porcelain -- $pathArray",
@@ -1386,7 +1331,8 @@ async function exportPack() {
     "A-Project Admin publish pack",
     "",
     "1) Unzip so publish.cmd sits next to pack/ and tools/.",
-    "2) Run publish.cmd — hashes, signs, makes a local commit.",
+    "2) Run publish.cmd — hashes, drops stale manifests, signs, makes a local commit.",
+    "   Stale manifests/*.json and their .sig are removed and committed. news/ stays.",
     "3) Push yourself:",
     "     cd _repos\\distribution",
     "     git push origin HEAD",
