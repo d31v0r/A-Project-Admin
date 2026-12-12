@@ -1072,7 +1072,7 @@ function generatePublishScript() {
     "",
     "function Sign-DistributionJson {",
     "  if (-not (Test-Path -LiteralPath $PrivateKeyPath)) {",
-    '    throw ("Private signing key not found: $PrivateKeyPath`nPut distribution-ed25519.private and .public into %USERPROFILE%\\.aproject\\ (one-time setup on this PC). Do not use `$HOME.aproject — that is a wrong path.")',
+    '    throw ("Private signing key not found: $PrivateKeyPath`nPut distribution-ed25519.private and .public into %USERPROFILE%\\.aproject\\ (one-time setup on this PC). Wrong folder example: C:\\Users\\<you>.aproject\\ — needs a slash before .aproject.")',
     "  }",
     "  if (-not (Test-Path -LiteralPath $PublicKeyPath)) {",
     '    throw ("Public signing key not found: $PublicKeyPath`nExpected beside the private key in %USERPROFILE%\\.aproject\\")',

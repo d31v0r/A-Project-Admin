@@ -193,11 +193,15 @@ test("publish script drops stale manifests and ignores curseforge pages", () => 
 
 test("signing key paths use Path.Combine under UserProfile .aproject", () => {
   const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
-  assert.match(source, /GetFolderPath\('UserProfile'\)/);
-  assert.match(source, /\[IO\.Path\]::Combine\(\$AprojectDir, 'distribution-ed25519\.private'\)/);
-  assert.match(source, /\[IO\.Path\]::Combine\(\$AprojectDir, 'distribution-ed25519\.public'\)/);
-  assert.doesNotMatch(source, /Join-Path \$HOME/);
-  assert.doesNotMatch(source, /\$HOME\.aproject/);
+  const keyBlockStart = source.indexOf("$AprojectDir = [IO.Path]::Combine");
+  const keyBlockEnd = source.indexOf("$GhOwner =", keyBlockStart);
+  assert.ok(keyBlockStart > 0 && keyBlockEnd > keyBlockStart);
+  const keyBlock = source.slice(keyBlockStart, keyBlockEnd);
+  assert.match(keyBlock, /GetFolderPath\('UserProfile'\)/);
+  assert.match(keyBlock, /\[IO\.Path\]::Combine\(\$AprojectDir, 'distribution-ed25519\.private'\)/);
+  assert.match(keyBlock, /\[IO\.Path\]::Combine\(\$AprojectDir, 'distribution-ed25519\.public'\)/);
+  assert.doesNotMatch(keyBlock, /Join-Path \$HOME/);
+  assert.doesNotMatch(keyBlock, /\$HOME\.aproject/);
 });
 
 test("cdn temp download avoids powershell wildcard filenames", () => {
