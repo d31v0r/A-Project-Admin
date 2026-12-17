@@ -1,4 +1,9 @@
 const DRAFT_KEY = "a-project-admin-draft-v5";
+const DRAFT_KEYS_LEGACY = [
+  "a-project-admin-draft-v4",
+  "a-project-admin-draft-v3",
+  "a-project-admin-draft-v2",
+];
 const CF_KEY_STORAGE = "a-project-admin-cf-api-key";
 const KNOWN_LOADERS = ["forge", "neoforge", "fabric"];
 const MODRINTH_API = "https://api.modrinth.com/v2";
@@ -6,6 +11,10 @@ const CURSEFORGE_API = "https://api.curseforge.com/v1";
 const CURSEFORGE_GAME_ID = 432;
 const CURSEFORGE_LOADERS = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 };
 const PENDING_SHA = "pending";
+const FETCH_CACHE_HEADERS = {
+  "Cache-Control": "no-cache, no-store, must-revalidate",
+  Pragma: "no-cache",
+};
 
 const state = {
   catalog: emptyCatalog(),
@@ -1067,8 +1076,33 @@ function validateAll() {
   return [];
 }
 
+function withCacheBust(url) {
+  try {
+    const parsed = new URL(String(url || ""), window.location.href);
+    parsed.searchParams.set("_ts", String(Date.now()));
+    return parsed.toString();
+  } catch {
+    const base = String(url || "");
+    return `${base}${base.includes("?") ? "&" : "?"}_ts=${Date.now()}`;
+  }
+}
+
+function clearDraftStorage() {
+  localStorage.removeItem(DRAFT_KEY);
+  for (const key of DRAFT_KEYS_LEGACY) localStorage.removeItem(key);
+}
+
 async function fetchJson(url, init = {}) {
-  const response = await fetch(url, { cache: "no-store", ...init });
+  const { headers: initHeaders, cache: _ignoredCache, ...rest } = init;
+  const headers = new Headers(initHeaders || {});
+  for (const [key, value] of Object.entries(FETCH_CACHE_HEADERS)) {
+    if (!headers.has(key)) headers.set(key, value);
+  }
+  const response = await fetch(withCacheBust(url), {
+    ...rest,
+    cache: "no-store",
+    headers,
+  });
   if (!response.ok) {
     let detail = "";
     try { detail = (await response.text()).trim(); } catch { /* ignore */ }
@@ -1089,7 +1123,10 @@ async function missingSignatureLabel(url) {
     label = sigUrl;
   }
   try {
-    const response = await fetch(sigUrl, { cache: "no-store" });
+    const response = await fetch(withCacheBust(sigUrl), {
+      cache: "no-store",
+      headers: FETCH_CACHE_HEADERS,
+    });
     if (!response.ok) return label;
     const body = (await response.text()).trim();
     if (!body) return label;
@@ -1168,9 +1205,24 @@ async function importFromRemote() {
     }
     refreshAllUrls();
     renderAll();
-    setStatus("Загружено", `${state.catalog.builds.length} сборок`, "ok");
+    clearDraftStorage();
+    flushEditorToState();
+    flushNewsToState();
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({
+      owner: owner(),
+      repo: repo(),
+      branch: branch(),
+      catalog: state.catalog,
+      manifests: state.manifests,
+      sources: state.sources,
+      news: state.news,
+      newsDirty: state.newsDirty,
+      selectedId: state.selectedId,
+      filesRoot: $("files-root").value,
+    }));
+    setStatus("Загружено", `${state.catalog.builds.length} сборок · без кеша`, "ok");
     if (missingSigs.length) toast(`Нет подписи: ${missingSigs.join(", ")}`, true);
-    else toast("Текущее состояние подтянуто с GitHub");
+    else toast("Свежее состояние с GitHub (кеш сброшен)");
   } catch (error) {
     setStatus("Не загрузилось", "", "bad");
     toast(String(error.message || error), true);

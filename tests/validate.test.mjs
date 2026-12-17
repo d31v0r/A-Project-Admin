@@ -203,6 +203,17 @@ test("admin UI wires news feed editor and pack export", () => {
   assert.match(source, /Copied news\/index\.json from pack/);
   assert.match(source, /shouldExportNews/);
   assert.doesNotMatch(source, /const MAX_NEWS_ITEMS/);
+  assert.match(source, /function withCacheBust\b/);
+  assert.match(source, /clearDraftStorage/);
+  assert.match(source, /_ts/);
+});
+
+test("admin assets are cache-busted in index.html", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(html, /styles\.css\?v=/);
+  assert.match(html, /validators\.js\?v=/);
+  assert.match(html, /app\.js\?v=/);
+  assert.match(html, /Cache-Control/i);
 });
 
 test("news list reorder keeps relative order", () => {
