@@ -1,4 +1,4 @@
-const DRAFT_KEY = "a-project-admin-draft-v4";
+const DRAFT_KEY = "a-project-admin-draft-v5";
 const CF_KEY_STORAGE = "a-project-admin-cf-api-key";
 const KNOWN_LOADERS = ["forge", "neoforge", "fabric"];
 const MODRINTH_API = "https://api.modrinth.com/v2";
@@ -6,6 +6,7 @@ const CURSEFORGE_API = "https://api.curseforge.com/v1";
 const CURSEFORGE_GAME_ID = 432;
 const CURSEFORGE_LOADERS = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 };
 const PENDING_SHA = "pending";
+const MAX_NEWS_ITEMS = 50;
 
 const state = {
   catalog: emptyCatalog(),
@@ -13,6 +14,8 @@ const state = {
   selectedId: "",
   blobs: Object.create(null),
   sources: Object.create(null),
+  news: emptyNewsFeed(),
+  newsDirty: false,
 };
 
 const $ = (id) => {
@@ -27,6 +30,67 @@ let curseforgeHits = [];
 
 function emptyCatalog() {
   return { schema_version: 2, builds: [] };
+}
+
+function emptyNewsFeed() {
+  return {
+    schema_version: 1,
+    source: "Discord",
+    items: [],
+  };
+}
+
+function emptyNewsItem() {
+  const stamp = new Date().toISOString();
+  return {
+    id: `news-${stamp.slice(0, 10).replace(/-/g, "")}-${Math.random().toString(36).slice(2, 7)}`,
+    title: "",
+    body: "",
+    author: "A-Project",
+    published_at: stamp,
+    url: "",
+  };
+}
+
+function normalizeNewsFeed(document) {
+  const feed = document && typeof document === "object" ? document : emptyNewsFeed();
+  const items = Array.isArray(feed.items) ? feed.items : [];
+  return {
+    schema_version: 1,
+    source: String(feed.source || "Discord").trim() || "Discord",
+    items: items.map((entry) => ({
+      id: String(entry?.id || "").trim(),
+      title: String(entry?.title || "").trim(),
+      body: String(entry?.body || "").trim(),
+      author: String(entry?.author || "").trim(),
+      published_at: String(entry?.published_at || "").trim() || new Date().toISOString(),
+      url: String(entry?.url || "").trim(),
+    })),
+  };
+}
+
+function draftNewsForExport() {
+  const feed = normalizeNewsFeed(state.news);
+  return {
+    schema_version: 1,
+    source: feed.source,
+    items: feed.items.map((entry) => ({
+      id: entry.id,
+      title: entry.title,
+      body: entry.body,
+      author: entry.author,
+      published_at: entry.published_at,
+      url: entry.url ? entry.url : null,
+    })),
+  };
+}
+
+function shouldExportNews() {
+  return state.newsDirty || state.news.items.length > 0;
+}
+
+function markNewsDirty() {
+  state.newsDirty = true;
 }
 
 function loaderOf(build) {
@@ -51,6 +115,27 @@ function normalizeCatalog(catalog) {
   return catalog;
 }
 
+function emptyServer() {
+  return {
+    name: "A-Project",
+    address: "play.example.com",
+    port: 25565,
+  };
+}
+
+function normalizeManifestServers(manifest) {
+  if (!manifest) return;
+  if (!Array.isArray(manifest.servers)) {
+    manifest.servers = [];
+    return;
+  }
+  manifest.servers = manifest.servers.map((server) => ({
+    name: String(server?.name || "").trim(),
+    address: String(server?.address || "").trim(),
+    port: Number(server?.port) > 0 ? Number(server.port) : 25565,
+  }));
+}
+
 function emptyManifest(build) {
   const loader = loaderOf(build);
   return {
@@ -61,6 +146,7 @@ function emptyManifest(build) {
     minecraft_version: build?.minecraft_version || "1.20.1",
     loader: { ...loader },
     java_major: 17,
+    servers: [],
     files: [],
   };
 }
@@ -118,6 +204,7 @@ function ensureManifest(buildId) {
     const build = state.catalog.builds.find((entry) => entry.id === buildId);
     state.manifests[buildId] = emptyManifest(build);
   }
+  normalizeManifestServers(state.manifests[buildId]);
   return state.manifests[buildId];
 }
 
@@ -167,6 +254,7 @@ function saveCurseForgeKey() {
 
 function saveDraft() {
   flushEditorToState();
+  flushNewsToState();
   const payload = {
     owner: owner(),
     repo: repo(),
@@ -174,6 +262,8 @@ function saveDraft() {
     catalog: state.catalog,
     manifests: state.manifests,
     sources: state.sources,
+    news: state.news,
+    newsDirty: state.newsDirty,
     selectedId: state.selectedId,
     filesRoot: $("files-root").value,
   };
@@ -184,6 +274,7 @@ function saveDraft() {
 
 function loadDraft() {
   const raw = localStorage.getItem(DRAFT_KEY)
+    || localStorage.getItem("a-project-admin-draft-v4")
     || localStorage.getItem("a-project-admin-draft-v3")
     || localStorage.getItem("a-project-admin-draft-v2");
   if (!raw) return false;
@@ -196,9 +287,12 @@ function loadDraft() {
     state.catalog = normalizeCatalog(payload.catalog || emptyCatalog());
     state.manifests = payload.manifests || Object.create(null);
     state.sources = payload.sources || Object.create(null);
+    state.news = normalizeNewsFeed(payload.news || emptyNewsFeed());
+    state.newsDirty = Boolean(payload.newsDirty) || state.news.items.length > 0;
     for (const build of state.catalog.builds) {
       const manifest = state.manifests[build.id] || emptyManifest(build);
       manifest.loader = { ...loaderOf(build) };
+      normalizeManifestServers(manifest);
       state.manifests[build.id] = manifest;
       for (const file of manifest.files || []) {
         const key = blobKey(build.id, file.path);
@@ -238,12 +332,14 @@ function renderBuildList() {
     title.textContent = build.name || build.id || "без имени";
     const meta = document.createElement("span");
     const files = state.manifests[build.id]?.files?.length || 0;
+    const servers = state.manifests[build.id]?.servers?.length || 0;
     const loader = loaderOf(build);
     meta.textContent = [
       build.id,
       build.version ? `v${build.version}` : null,
       `${loader.type} ${loader.version}`,
       `${files} файлов`,
+      servers ? `${servers} серв.` : null,
       build.recommended ? "главная" : null,
     ].filter(Boolean).join(" · ");
     row.append(title, meta);
@@ -328,6 +424,322 @@ function renderFiles() {
     card.append(top, meta, where);
     list.append(card);
   }
+}
+
+function renderServers() {
+  const list = $("server-cards");
+  const empty = $("empty-servers");
+  list.replaceChildren();
+  const build = selectedBuild();
+  if (!build) return;
+  const manifest = ensureManifest(build.id);
+  const servers = manifest.servers;
+
+  if (!servers.length) {
+    empty.hidden = false;
+    return;
+  }
+  empty.hidden = true;
+
+  for (const [index, server] of servers.entries()) {
+    const card = document.createElement("li");
+    card.className = "server-card";
+
+    const nameLabel = document.createElement("label");
+    const nameSpan = document.createElement("span");
+    nameSpan.textContent = "Имя";
+    const nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.value = server.name || "";
+    nameInput.placeholder = "A-Project";
+    nameInput.spellcheck = false;
+    nameInput.addEventListener("input", () => {
+      server.name = nameInput.value;
+      renderBuildList();
+    });
+    nameLabel.append(nameSpan, nameInput);
+
+    const addressLabel = document.createElement("label");
+    const addressSpan = document.createElement("span");
+    addressSpan.textContent = "Адрес";
+    const addressInput = document.createElement("input");
+    addressInput.type = "text";
+    addressInput.value = server.address || "";
+    addressInput.placeholder = "play.example.com";
+    addressInput.spellcheck = false;
+    addressInput.addEventListener("input", () => {
+      server.address = addressInput.value.trim();
+    });
+    addressLabel.append(addressSpan, addressInput);
+
+    const portLabel = document.createElement("label");
+    const portSpan = document.createElement("span");
+    portSpan.textContent = "Порт";
+    const portInput = document.createElement("input");
+    portInput.type = "number";
+    portInput.min = "1";
+    portInput.max = "65535";
+    portInput.value = String(server.port || 25565);
+    portInput.addEventListener("input", () => {
+      const port = Number(portInput.value);
+      server.port = Number.isInteger(port) && port > 0 ? port : 25565;
+    });
+    portLabel.append(portSpan, portInput);
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "ghost compact danger";
+    remove.textContent = "Убрать";
+    remove.addEventListener("click", () => {
+      servers.splice(index, 1);
+      renderServers();
+      renderBuildList();
+    });
+
+    card.append(nameLabel, addressLabel, portLabel, remove);
+    list.append(card);
+  }
+}
+
+function flushNewsToState() {
+  state.news.source = $("news-source").value.trim() || "Discord";
+  state.news.schema_version = 1;
+}
+
+function formatNewsDate(value) {
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) return value || "";
+  return new Date(parsed).toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function httpsNewsUrl(value) {
+  const url = String(value || "").trim();
+  return url.startsWith("https://") ? url : "";
+}
+
+function renderNewsPreview() {
+  const list = $("news-preview-list");
+  const previewState = $("news-preview-state");
+  list.replaceChildren();
+  const source = String(state.news.source || "").trim();
+  const items = state.news.items || [];
+  if (!items.length) {
+    previewState.textContent = source
+      ? `Пока нет новостей · ${source}`
+      : "Пока нет опубликованных новостей";
+    return;
+  }
+  previewState.textContent = source || "Discord";
+  for (const entry of items) {
+    const row = document.createElement("li");
+    row.className = "news-item";
+
+    const meta = document.createElement("div");
+    meta.className = "news-meta";
+    const author = document.createElement("span");
+    author.className = "news-author";
+    author.textContent = String(entry.author || "").trim() || "A-Project";
+    const published = document.createElement("time");
+    published.dateTime = entry.published_at || "";
+    published.textContent = formatNewsDate(entry.published_at);
+    meta.append(author, published);
+
+    const title = document.createElement("h3");
+    title.className = "news-title";
+    title.textContent = entry.title || "";
+
+    const body = document.createElement("p");
+    body.className = "news-body";
+    body.textContent = entry.body || "";
+
+    row.append(meta, title, body);
+    const url = httpsNewsUrl(entry.url);
+    if (url) {
+      const link = document.createElement("a");
+      link.className = "news-link";
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Открыть в Discord";
+      row.append(link);
+    }
+    list.append(row);
+  }
+}
+
+function moveNewsItem(fromIndex, toIndex) {
+  state.news.items = reorderList(state.news.items, fromIndex, toIndex);
+  markNewsDirty();
+  renderNews();
+}
+
+function renderNews() {
+  const list = $("news-cards");
+  const empty = $("empty-news");
+  list.replaceChildren();
+  $("news-source").value = state.news.source || "Discord";
+  const items = state.news.items || [];
+  if (!items.length) {
+    empty.hidden = false;
+    renderNewsPreview();
+    return;
+  }
+  empty.hidden = true;
+
+  for (const [index, entry] of items.entries()) {
+    const card = document.createElement("li");
+    card.className = "news-card";
+    card.dataset.index = String(index);
+    card.draggable = false;
+
+    const top = document.createElement("div");
+    top.className = "news-card-top";
+    const heading = document.createElement("strong");
+    heading.textContent = entry.title || entry.id || `Новость ${index + 1}`;
+
+    const actions = document.createElement("div");
+    actions.className = "news-card-actions";
+    const handle = document.createElement("button");
+    handle.type = "button";
+    handle.className = "news-drag-handle";
+    handle.title = "Перетащить";
+    handle.textContent = "⋮⋮";
+    handle.draggable = true;
+    handle.addEventListener("dragstart", (event) => {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", String(index));
+      card.classList.add("is-dragging");
+    });
+    handle.addEventListener("dragend", () => {
+      card.classList.remove("is-dragging");
+      for (const node of list.querySelectorAll(".news-card.is-drag-over")) {
+        node.classList.remove("is-drag-over");
+      }
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "ghost compact danger";
+    remove.textContent = "Убрать";
+    remove.addEventListener("click", () => {
+      state.news.items.splice(index, 1);
+      markNewsDirty();
+      renderNews();
+    });
+    actions.append(handle, remove);
+    top.append(heading, actions);
+
+    card.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      card.classList.add("is-drag-over");
+    });
+    card.addEventListener("dragleave", () => card.classList.remove("is-drag-over"));
+    card.addEventListener("drop", (event) => {
+      event.preventDefault();
+      card.classList.remove("is-drag-over");
+      const fromIndex = Number(event.dataTransfer.getData("text/plain"));
+      if (!Number.isInteger(fromIndex)) return;
+      moveNewsItem(fromIndex, index);
+    });
+
+    const grid = document.createElement("div");
+    grid.className = "simple-grid";
+
+    const fields = [
+      ["id", "ID", entry.id, "welcome-2026-12", false],
+      ["title", "Заголовок", entry.title, "Заголовок", true],
+      ["author", "Автор", entry.author, "A-Project", false],
+      ["url", "Ссылка HTTPS", entry.url || "", "https://discord.gg/...", true],
+    ];
+    for (const [key, labelText, value, placeholder, full] of fields) {
+      const label = document.createElement("label");
+      if (full) label.className = "full";
+      const span = document.createElement("span");
+      span.textContent = labelText;
+      const input = document.createElement("input");
+      input.type = "text";
+      input.value = value;
+      input.placeholder = placeholder;
+      input.spellcheck = key === "title";
+      input.addEventListener("input", () => {
+        entry[key] = input.value;
+        markNewsDirty();
+        if (key === "title" || key === "id") {
+          heading.textContent = entry.title || entry.id || `Новость ${index + 1}`;
+        }
+        renderNewsPreview();
+      });
+      label.append(span, input);
+      grid.append(label);
+    }
+
+    const dateWrap = document.createElement("div");
+    dateWrap.className = "news-date-row full";
+    const dateLabel = document.createElement("label");
+    dateLabel.className = "full";
+    const dateSpan = document.createElement("span");
+    dateSpan.textContent = "Дата (ISO)";
+    const dateInput = document.createElement("input");
+    dateInput.type = "text";
+    dateInput.value = entry.published_at || "";
+    dateInput.placeholder = "2026-12-17T12:00:00Z";
+    dateInput.spellcheck = false;
+    dateInput.addEventListener("input", () => {
+      entry.published_at = dateInput.value;
+      markNewsDirty();
+      renderNewsPreview();
+    });
+    dateLabel.append(dateSpan, dateInput);
+    const nowButton = document.createElement("button");
+    nowButton.type = "button";
+    nowButton.className = "ghost compact";
+    nowButton.textContent = "Сейчас";
+    nowButton.title = "Подставить текущее время UTC";
+    nowButton.addEventListener("click", () => {
+      const stamp = new Date().toISOString();
+      entry.published_at = stamp;
+      dateInput.value = stamp;
+      markNewsDirty();
+      renderNewsPreview();
+    });
+    dateWrap.append(dateLabel, nowButton);
+    grid.append(dateWrap);
+
+    const bodyLabel = document.createElement("label");
+    bodyLabel.className = "full";
+    const bodySpan = document.createElement("span");
+    bodySpan.textContent = "Текст";
+    const body = document.createElement("textarea");
+    body.value = entry.body || "";
+    body.placeholder = "Текст новости для лаунчера";
+    body.addEventListener("input", () => {
+      entry.body = body.value;
+      markNewsDirty();
+      renderNewsPreview();
+    });
+    bodyLabel.append(bodySpan, body);
+
+    card.append(top, grid, bodyLabel);
+    list.append(card);
+  }
+  renderNewsPreview();
+}
+
+function addNewsItem() {
+  flushNewsToState();
+  if (state.news.items.length >= MAX_NEWS_ITEMS) {
+    toast(`Максимум ${MAX_NEWS_ITEMS} новостей`, true);
+    return;
+  }
+  state.news.items.unshift(emptyNewsItem());
+  markNewsDirty();
+  renderNews();
 }
 
 function renderSourceHits(listId, emptyId, hits, mapHit) {
@@ -416,6 +828,7 @@ function fillEditor() {
   $("manifest-java").value = String(manifest.java_major || 17);
   updateReleasePreview();
   renderFiles();
+  renderServers();
 }
 
 function assignFileUrl(build, file, filename) {
@@ -473,6 +886,7 @@ function flushEditorToState() {
   manifest.minecraft_version = build.minecraft_version;
   manifest.loader = { ...build.loader };
   manifest.java_major = Number($("manifest-java").value) || 17;
+  normalizeManifestServers(manifest);
 
   for (const file of manifest.files) {
     const filename = (file.path || "").split("/").pop();
@@ -498,9 +912,38 @@ function refreshAllUrls() {
 function renderAll() {
   renderBuildList();
   fillEditor();
+  renderNews();
   const count = state.catalog.builds.length;
-  const files = state.selectedId ? (state.manifests[state.selectedId]?.files?.length || 0) : 0;
-  $("status-meta").textContent = count ? `сборок: ${count}${state.selectedId ? ` · файлов: ${files}` : ""}` : "";
+  const selected = state.selectedId ? state.manifests[state.selectedId] : null;
+  const files = selected?.files?.length || 0;
+  const servers = selected?.servers?.length || 0;
+  const news = state.news.items?.length || 0;
+  $("status-meta").textContent = count
+    ? `сборок: ${count}${state.selectedId ? ` · файлов: ${files} · серверов: ${servers}` : ""} · новостей: ${news}`
+    : (news ? `новостей: ${news}` : "");
+}
+
+function addServer() {
+  flushEditorToState();
+  const build = selectedBuild();
+  if (!build) {
+    toast("Сначала выбери сборку", true);
+    return;
+  }
+  const manifest = ensureManifest(build.id);
+  if (manifest.servers.length >= 16) {
+    toast("Максимум 16 серверов в манифесте", true);
+    return;
+  }
+  const stub = emptyServer();
+  if (manifest.servers.some((entry) => entry.name.trim().toLowerCase() === stub.name.toLowerCase())) {
+    stub.name = `A-Project ${manifest.servers.length + 1}`;
+  }
+  manifest.servers.push(stub);
+  renderServers();
+  renderBuildList();
+  const files = manifest.files?.length || 0;
+  $("status-meta").textContent = `сборок: ${state.catalog.builds.length} · файлов: ${files} · серверов: ${manifest.servers.length}`;
 }
 
 function addBuild() {
@@ -609,7 +1052,9 @@ function validateAll() {
   renderBuildList();
   updateReleasePreview();
 
-  const problems = collectExportProblems(state.catalog, state.manifests);
+  flushNewsToState();
+  const newsForCheck = shouldExportNews() ? draftNewsForExport() : null;
+  const problems = collectExportProblems(state.catalog, state.manifests, newsForCheck);
 
   if (problems.length) {
     setStatus("Нужно поправить", `${problems.length}`, "bad");
@@ -674,6 +1119,7 @@ async function importFromRemote() {
         manifests[build.id] = emptyManifest(build);
         toast(`Манифест ${build.id} не найден — будет новый`, true);
       }
+      normalizeManifestServers(manifests[build.id]);
     }
     state.catalog = normalizeCatalog({
       schema_version: 2,
@@ -683,6 +1129,7 @@ async function importFromRemote() {
     for (const build of state.catalog.builds) {
       const manifest = manifests[build.id] || emptyManifest(build);
       manifest.loader = { ...loaderOf(build) };
+      normalizeManifestServers(manifest);
       manifests[build.id] = manifest;
       for (const file of manifest.files || []) {
         const key = blobKey(build.id, file.path);
@@ -707,6 +1154,17 @@ async function importFromRemote() {
     state.sources = sources;
     state.blobs = Object.create(null);
     state.selectedId = state.catalog.builds[0]?.id || "";
+    try {
+      const newsUrl = `${rawBase()}/news/index.json`;
+      state.news = normalizeNewsFeed(await fetchJson(newsUrl));
+      state.newsDirty = true;
+      const newsSig = await missingSignatureLabel(newsUrl);
+      if (newsSig) missingSigs.push(newsSig);
+    } catch {
+      state.news = emptyNewsFeed();
+      state.newsDirty = false;
+      toast("news/index.json не найден — можно создать в админке", true);
+    }
     refreshAllUrls();
     renderAll();
     setStatus("Загружено", `${state.catalog.builds.length} сборок`, "ok");
@@ -955,11 +1413,13 @@ function stableStringify(value) {
 function draftManifestForExport(build) {
   const manifest = structuredClone(ensureManifest(build.id));
   manifest.loader = { ...loaderOf(build) };
+  normalizeManifestServers(manifest);
   for (const file of manifest.files) {
     if (isCdnFile(build.id, file) && (!file.sha256 || file.sha256 === PENDING_SHA)) {
       file.sha256 = PENDING_SHA;
     }
   }
+  if (!manifest.servers.length) delete manifest.servers;
   return manifest;
 }
 
@@ -1219,10 +1679,17 @@ function generatePublishScript() {
     "",
     '$destCatalog = Join-Path $DistributionPath "catalog"',
     '$destManifests = Join-Path $DistributionPath "manifests"',
+    '$destNews = Join-Path $DistributionPath "news"',
     "New-Item -ItemType Directory -Force -Path $destCatalog, $destManifests | Out-Null",
     'Copy-Item -LiteralPath $catalogPath -Destination (Join-Path $destCatalog "index.json") -Force',
     'Get-ChildItem -LiteralPath (Join-Path $DraftRoot "manifests") -Filter *.json | ForEach-Object {',
     "  Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $destManifests $_.Name) -Force",
+    "}",
+    '$packedNews = Join-Path $DraftRoot "news\\index.json"',
+    "if (Test-Path -LiteralPath $packedNews) {",
+    "  New-Item -ItemType Directory -Force -Path $destNews | Out-Null",
+    '  Copy-Item -LiteralPath $packedNews -Destination (Join-Path $destNews "index.json") -Force',
+    '  Write-Info "Copied news/index.json from pack"',
     "}",
     "",
     '$packedManifestNames = @(Get-ChildItem -LiteralPath (Join-Path $DraftRoot "manifests") -Filter *.json -File | ForEach-Object { $_.Name })',
@@ -1319,6 +1786,12 @@ async function exportPack() {
     }
   }
 
+  flushNewsToState();
+  const exportNews = shouldExportNews();
+  if (exportNews) {
+    zip.file("pack/news/index.json", stableStringify(draftNewsForExport()));
+  }
+
   zip.file("publish.ps1", `\uFEFF${generatePublishScript()}`);
   zip.file("publish.cmd", generatePublishCmd());
   try {
@@ -1333,7 +1806,10 @@ async function exportPack() {
     "",
     "1) Unzip so publish.cmd sits next to pack/ and tools/.",
     "2) Run publish.cmd — hashes, drops stale manifests, signs, makes a local commit.",
-    "   Stale manifests/*.json and their .sig are removed and committed. news/ stays.",
+    "   Stale manifests/*.json and their .sig are removed and committed.",
+    exportNews
+      ? "   news/index.json from this pack overwrites Distribution news."
+      : "   news/ is left unchanged unless pack/news/index.json is present.",
     "3) Push yourself:",
     "     cd _repos\\distribution",
     "     git push origin HEAD",
@@ -1360,6 +1836,12 @@ function wireUi() {
   $("btn-load").addEventListener("click", () => void importFromRemote());
   $("btn-pack").addEventListener("click", () => void exportPack());
   $("btn-add-build").addEventListener("click", addBuild);
+  $("btn-add-server").addEventListener("click", addServer);
+  $("btn-add-news").addEventListener("click", addNewsItem);
+  $("news-source").addEventListener("input", () => {
+    state.news.source = $("news-source").value;
+    markNewsDirty();
+  });
   $("btn-delete-build").addEventListener("click", deleteBuild);
   $("btn-pick-files").addEventListener("click", () => $("file-picker").click());
   $("btn-modrinth-search").addEventListener("click", () => void searchModrinth());

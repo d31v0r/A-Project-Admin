@@ -16,8 +16,10 @@ The site **never publishes** to GitHub. There is no backend. CurseForge API key 
 3. Paste CurseForge API key once (from [console.curseforge.com](https://console.curseforge.com/)) if you need CF search.
 4. Search Modrinth or CurseForge → **Add**. JAR stays on that CDN; Admin only stores the URL.
 5. Optionally drop local configs / custom JARs (those go to GitHub Releases).
-6. **Download pack**.
-7. Unzip and run **`publish.cmd`** from that folder. Everything happens **inside the pack folder** — no hunting for `D:\Github\...`.
+6. Optionally add **Servers** (name / address / port) — they land in the manifest and the launcher writes them into the player’s `servers.dat`.
+7. Optionally edit **News** (id / title / body / author / date / link). **Load** pulls `news/index.json`; pack writes it only if the feed was loaded or edited.
+8. **Download pack**.
+9. Unzip and run **`publish.cmd`** from that folder. Everything happens **inside the pack folder** — no hunting for `D:\Github\...`.
 
 ```bat
 .\publish.cmd

@@ -159,6 +159,16 @@
             <p class="empty-files" id="empty-files">Пусто</p>
           </section>
 
+          <section class="card">
+            <div class="card-head">
+              <h2>Серверы</h2>
+              <button type="button" class="ghost compact" id="btn-add-server">+ Сервер</button>
+            </div>
+            <p class="hint server-hint">Попадут в <code>servers.dat</code> у игрока при установке/синхронизации сборки.</p>
+            <ul class="server-cards" id="server-cards"></ul>
+            <p class="empty-files" id="empty-servers">Нет пресетов — игрок сам добавит IP</p>
+          </section>
+
           <details class="advanced">
             <summary>Дополнительно</summary>
             <div class="simple-grid">
@@ -176,6 +186,33 @@
         </div>
       </main>
     </div>
+
+    <section class="card news-pane" aria-label="Новости лаунчера">
+      <div class="card-head">
+        <h2>Новости</h2>
+        <button type="button" class="ghost compact" id="btn-add-news">+ Новость</button>
+      </div>
+      <div class="simple-grid news-meta">
+        <label>
+          <span>Источник</span>
+          <input id="news-source" type="text" spellcheck="false" value="Discord" placeholder="Discord">
+        </label>
+      </div>
+      <p class="hint server-hint">Попадают в <code>news/index.json</code> и ленту лаунчера после publish. Пустой список при pack не затирает удалённые новости, если ленту не загружали и не трогали. Перетаскивай за ⋮⋮ — порядок в лаунчере сверху вниз.</p>
+      <div class="news-workspace">
+        <div class="news-editor-col">
+          <ul class="news-cards" id="news-cards"></ul>
+          <p class="empty-files" id="empty-news">Пока пусто</p>
+        </div>
+        <aside class="news-preview-col" aria-label="Превью как в лаунчере">
+          <div class="news-heading">
+            <h2>Превью</h2>
+          </div>
+          <p class="news-state" id="news-preview-state">Пока нет опубликованных новостей</p>
+          <ul class="news-list" id="news-preview-list"></ul>
+        </aside>
+      </div>
+    </section>
 
     <footer class="status-bar">
       <span id="status-text">Готово</span>

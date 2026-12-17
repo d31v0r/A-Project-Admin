@@ -13,6 +13,9 @@ const {
   collectExportProblems,
   isCurseForgeUrl,
   isModrinthUrl,
+  validateManifestServers,
+  validateNewsFeed,
+  reorderList,
 } = context;
 
 function exportProblems(sample) {
@@ -60,6 +63,144 @@ test("curseforge downloads are forgecdn only", () => {
 
 test("export accepts one recommended cdn draft", () => {
   assert.deepEqual(exportProblems(pack()), []);
+});
+
+test("manifest servers validate name address port and duplicates", () => {
+  assert.equal(validateManifestServers([]).length, 0);
+  assert.equal(
+    validateManifestServers([
+      { name: "A-Project", address: "play.example.com", port: 25565 },
+      { name: "Tech", address: "tech.example.com", port: 25566 },
+    ]).length,
+    0,
+  );
+  assert.ok(
+    Array.from(validateManifestServers([{ name: "", address: "play.example.com", port: 25565 }]))
+      .some((line) => line.includes("имя")),
+  );
+  assert.ok(
+    Array.from(validateManifestServers([{ name: "A", address: "bad host", port: 25565 }]))
+      .some((line) => line.includes("адрес")),
+  );
+  assert.ok(
+    Array.from(validateManifestServers([{ name: "A", address: "play.example.com", port: 0 }]))
+      .some((line) => line.includes("порт")),
+  );
+  assert.ok(
+    Array.from(validateManifestServers([
+      { name: "A-Project", address: "a.example.com", port: 25565 },
+      { name: "a-project", address: "b.example.com", port: 25565 },
+    ])).some((line) => line.includes("Повтор")),
+  );
+
+  const withServers = pack();
+  withServers.manifests.main.servers = [
+    { name: "A-Project", address: "play.example.com", port: 25565 },
+  ];
+  assert.equal(exportProblems(withServers).length, 0);
+
+  withServers.manifests.main.servers = [
+    { name: "A-Project", address: "bad host", port: 25565 },
+  ];
+  assert.ok(exportProblems(withServers).some((line) => line.includes("адрес")));
+});
+
+test("admin UI wires server presets into manifests", () => {
+  const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(html, /id="btn-add-server"/);
+  assert.match(html, /id="server-cards"/);
+  assert.match(source, /function addServer\b/);
+  assert.match(source, /function renderServers\b/);
+  assert.match(source, /servers:\s*\[\]/);
+  assert.match(source, /normalizeManifestServers/);
+  assert.match(source, /btn-add-server/);
+});
+
+test("news feed validation matches launcher limits", () => {
+  assert.equal(validateNewsFeed({
+    schema_version: 1,
+    source: "Discord",
+    items: [{
+      id: "welcome",
+      title: "Hello",
+      body: "Body text",
+      author: "A-Project",
+      published_at: "2026-12-17T12:00:00Z",
+      url: null,
+    }],
+  }).length, 0);
+
+  assert.ok(
+    Array.from(validateNewsFeed({
+      schema_version: 1,
+      source: "Discord",
+      items: [{
+        id: "welcome",
+        title: "",
+        body: "Body",
+        author: "A-Project",
+        published_at: "2026-12-17T12:00:00Z",
+      }],
+    })).some((line) => line.includes("заголовок")),
+  );
+
+  assert.ok(
+    Array.from(validateNewsFeed({
+      schema_version: 1,
+      source: "Discord",
+      items: [{
+        id: "welcome",
+        title: "Hi",
+        body: "Body",
+        author: "A-Project",
+        published_at: "2026-12-17T12:00:00Z",
+        url: "http://example.com",
+      }],
+    })).some((line) => line.includes("HTTPS")),
+  );
+
+  const withNews = pack();
+  withNews.manifests.main.servers = [];
+  assert.equal(
+    collectExportProblems(withNews.catalog, withNews.manifests, {
+      schema_version: 1,
+      source: "Discord",
+      items: [{
+        id: "welcome",
+        title: "Hi",
+        body: "Body",
+        author: "A-Project",
+        published_at: "2026-12-17T12:00:00Z",
+        url: null,
+      }],
+    }).length,
+    0,
+  );
+});
+
+test("admin UI wires news feed editor and pack export", () => {
+  const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(html, /id="btn-add-news"/);
+  assert.match(html, /id="news-cards"/);
+  assert.match(html, /id="news-preview-list"/);
+  assert.match(source, /function addNewsItem\b/);
+  assert.match(source, /function renderNews\b/);
+  assert.match(source, /function renderNewsPreview\b/);
+  assert.match(source, /function moveNewsItem\b/);
+  assert.match(source, /news-drag-handle/);
+  assert.match(source, /Сейчас/);
+  assert.match(source, /Открыть в Discord/);
+  assert.match(source, /pack\/news\/index\.json/);
+  assert.match(source, /Copied news\/index\.json from pack/);
+  assert.match(source, /shouldExportNews/);
+});
+
+test("news list reorder keeps relative order", () => {
+  assert.deepEqual(reorderList(["a", "b", "c"], 0, 2), ["b", "c", "a"]);
+  assert.deepEqual(reorderList(["a", "b", "c"], 2, 0), ["c", "a", "b"]);
+  assert.deepEqual(reorderList(["a", "b", "c"], 1, 1), ["a", "b", "c"]);
 });
 
 test("version, id, and a single recommended flag", () => {
@@ -186,7 +327,7 @@ test("publish script drops stale manifests and ignores curseforge pages", () => 
   assert.match(source, /\[guid\]::NewGuid\(\)\.ToString\("N"\)/);
   assert.doesNotMatch(source, /OutFile \$tmp[\s\S]{0,80}GetFileName\(\$file\.path\)/);
   assert.doesNotMatch(source, /www\.curseforge\.com/);
-  assert.doesNotMatch(source, /Remove-Item[^\n]*news/);
+  assert.match(source, /packedNews/);
   assert.match(validators, /forgecdn\.net/);
   assert.doesNotMatch(validators, /curseforge\.com/);
 });
