@@ -28,7 +28,13 @@
 
     <p class="security-banner" role="note">Сайт ничего не публикует</p>
 
-    <section class="setup-card" aria-label="Настройки репозитория">
+    <nav class="main-tabs" aria-label="Разделы админки">
+      <button type="button" class="main-tab is-active" data-main-tab="builds" id="tab-builds">Сборки</button>
+      <button type="button" class="main-tab" data-main-tab="news" id="tab-news">Новости</button>
+      <button type="button" class="main-tab" data-main-tab="settings" id="tab-settings">Настройки</button>
+    </nav>
+
+    <section class="setup-card tab-panel" data-main-panel="settings" id="panel-settings" hidden aria-label="Настройки репозитория">
       <div class="setup-grid">
         <label>
           <span>GitHub owner</span>
@@ -49,7 +55,7 @@
       </div>
     </section>
 
-    <div class="workspace">
+    <div class="workspace tab-panel is-active" data-main-panel="builds" id="panel-builds">
       <aside class="builds-pane">
         <div class="pane-head">
           <h2>Сборки</h2>
@@ -62,7 +68,14 @@
         <p class="empty-state" id="empty-state">Загрузи или создай сборку</p>
 
         <div id="editor" hidden>
-          <section class="card">
+          <nav class="build-tabs" aria-label="Разделы сборки">
+            <button type="button" class="build-tab is-active" data-build-tab="info">Сборка</button>
+            <button type="button" class="build-tab" data-build-tab="mods">Моды</button>
+            <button type="button" class="build-tab" data-build-tab="servers">Серверы</button>
+            <button type="button" class="build-tab" data-build-tab="advanced">Дополнительно</button>
+          </nav>
+
+          <section class="card build-panel is-active" data-build-panel="info">
             <div class="card-head">
               <h2>Сборка</h2>
               <button type="button" class="danger ghost compact" id="btn-delete-build">Удалить</button>
@@ -107,9 +120,9 @@
             </div>
           </section>
 
-          <section class="card">
+          <section class="card build-panel" data-build-panel="mods" hidden>
             <div class="card-head">
-              <h2>Файлы</h2>
+              <h2>Моды и файлы</h2>
               <label class="folder-pick">
                 <span>Папка</span>
                 <select id="files-root">
@@ -159,7 +172,7 @@
             <p class="empty-files" id="empty-files">Пусто</p>
           </section>
 
-          <section class="card">
+          <section class="card build-panel" data-build-panel="servers" hidden>
             <div class="card-head">
               <h2>Серверы</h2>
               <button type="button" class="ghost compact" id="btn-add-server">+ Сервер</button>
@@ -169,8 +182,10 @@
             <p class="empty-files" id="empty-servers">Нет пресетов — игрок сам добавит IP</p>
           </section>
 
-          <details class="advanced">
-            <summary>Дополнительно</summary>
+          <section class="card build-panel" data-build-panel="advanced" hidden>
+            <div class="card-head">
+              <h2>Дополнительно</h2>
+            </div>
             <div class="simple-grid">
               <label>
                 <span>Java major</span>
@@ -182,23 +197,23 @@
               </label>
             </div>
             <p class="hint">Release: <code id="release-preview">main-1.0.0</code>. Play сейчас только Forge.</p>
-          </details>
+          </section>
         </div>
       </main>
     </div>
 
-    <section class="card news-pane" aria-label="Новости лаунчера">
+    <section class="card news-pane tab-panel" data-main-panel="news" id="panel-news" hidden aria-label="Новости лаунчера">
       <div class="card-head">
         <h2>Новости</h2>
         <button type="button" class="ghost compact" id="btn-add-news">+ Новость</button>
       </div>
-      <div class="simple-grid news-meta">
+      <div class="simple-grid news-source-grid">
         <label>
           <span>Источник</span>
           <input id="news-source" type="text" spellcheck="false" value="Discord" placeholder="Discord">
         </label>
       </div>
-      <p class="hint server-hint">Попадают в <code>news/index.json</code> и ленту лаунчера после publish. Пустой список при pack не затирает удалённые новости, если ленту не загружали и не трогали. Перетаскивай за ⋮⋮ — порядок в лаунчере сверху вниз.</p>
+      <p class="hint server-hint">Пишутся в <code>news/index.json</code>. Перетаскивай за ⋮⋮. Pack обновляет новости только если ленту загружали или правили.</p>
       <div class="news-workspace">
         <div class="news-editor-col">
           <ul class="news-cards" id="news-cards"></ul>

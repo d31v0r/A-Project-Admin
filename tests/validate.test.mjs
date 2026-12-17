@@ -185,16 +185,24 @@ test("admin UI wires news feed editor and pack export", () => {
   assert.match(html, /id="btn-add-news"/);
   assert.match(html, /id="news-cards"/);
   assert.match(html, /id="news-preview-list"/);
+  assert.match(html, /data-main-tab="builds"/);
+  assert.match(html, /data-main-tab="news"/);
+  assert.match(html, /data-main-tab="settings"/);
+  assert.match(html, /data-build-tab="mods"/);
+  assert.match(html, /data-build-tab="servers"/);
   assert.match(source, /function addNewsItem\b/);
   assert.match(source, /function renderNews\b/);
   assert.match(source, /function renderNewsPreview\b/);
   assert.match(source, /function moveNewsItem\b/);
+  assert.match(source, /function setMainTab\b/);
+  assert.match(source, /function setBuildTab\b/);
   assert.match(source, /news-drag-handle/);
   assert.match(source, /Сейчас/);
   assert.match(source, /Открыть в Discord/);
   assert.match(source, /pack\/news\/index\.json/);
   assert.match(source, /Copied news\/index\.json from pack/);
   assert.match(source, /shouldExportNews/);
+  assert.doesNotMatch(source, /const MAX_NEWS_ITEMS/);
 });
 
 test("news list reorder keeps relative order", () => {

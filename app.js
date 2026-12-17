@@ -6,7 +6,6 @@ const CURSEFORGE_API = "https://api.curseforge.com/v1";
 const CURSEFORGE_GAME_ID = 432;
 const CURSEFORGE_LOADERS = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 };
 const PENDING_SHA = "pending";
-const MAX_NEWS_ITEMS = 50;
 
 const state = {
   catalog: emptyCatalog(),
@@ -27,6 +26,8 @@ const $ = (id) => {
 let toastTimer = 0;
 let modrinthHits = [];
 let curseforgeHits = [];
+let activeMainTab = "builds";
+let activeBuildTab = "info";
 
 function emptyCatalog() {
   return { schema_version: 2, builds: [] };
@@ -52,8 +53,8 @@ function emptyNewsItem() {
   };
 }
 
-function normalizeNewsFeed(document) {
-  const feed = document && typeof document === "object" ? document : emptyNewsFeed();
+function normalizeNewsFeed(raw) {
+  const feed = raw && typeof raw === "object" ? raw : emptyNewsFeed();
   const items = Array.isArray(feed.items) ? feed.items : [];
   return {
     schema_version: 1,
@@ -733,8 +734,8 @@ function renderNews() {
 
 function addNewsItem() {
   flushNewsToState();
-  if (state.news.items.length >= MAX_NEWS_ITEMS) {
-    toast(`Максимум ${MAX_NEWS_ITEMS} новостей`, true);
+  if (state.news.items.length >= 50) {
+    toast("Максимум 50 новостей", true);
     return;
   }
   state.news.items.unshift(emptyNewsItem());
@@ -1832,6 +1833,31 @@ async function exportPack() {
   toast("Pack скачан — publish.cmd");
 }
 
+function setMainTab(tabId) {
+  activeMainTab = tabId;
+  for (const button of document.querySelectorAll(".main-tab")) {
+    button.classList.toggle("is-active", button.dataset.mainTab === tabId);
+  }
+  for (const panel of document.querySelectorAll("[data-main-panel]")) {
+    const active = panel.dataset.mainPanel === tabId;
+    panel.classList.toggle("is-active", active);
+    panel.hidden = !active;
+  }
+  if (tabId === "news") renderNews();
+}
+
+function setBuildTab(tabId) {
+  activeBuildTab = tabId;
+  for (const button of document.querySelectorAll(".build-tab")) {
+    button.classList.toggle("is-active", button.dataset.buildTab === tabId);
+  }
+  for (const panel of document.querySelectorAll("[data-build-panel]")) {
+    const active = panel.dataset.buildPanel === tabId;
+    panel.classList.toggle("is-active", active);
+    panel.hidden = !active;
+  }
+}
+
 function wireUi() {
   $("btn-load").addEventListener("click", () => void importFromRemote());
   $("btn-pack").addEventListener("click", () => void exportPack());
@@ -1841,7 +1867,14 @@ function wireUi() {
   $("news-source").addEventListener("input", () => {
     state.news.source = $("news-source").value;
     markNewsDirty();
+    renderNewsPreview();
   });
+  for (const button of document.querySelectorAll(".main-tab")) {
+    button.addEventListener("click", () => setMainTab(button.dataset.mainTab));
+  }
+  for (const button of document.querySelectorAll(".build-tab")) {
+    button.addEventListener("click", () => setBuildTab(button.dataset.buildTab));
+  }
   $("btn-delete-build").addEventListener("click", deleteBuild);
   $("btn-pick-files").addEventListener("click", () => $("file-picker").click());
   $("btn-modrinth-search").addEventListener("click", () => void searchModrinth());
@@ -1905,12 +1938,16 @@ function wireUi() {
 
 function boot() {
   wireUi();
+  setMainTab("builds");
+  setBuildTab("info");
   loadCurseForgeKey();
   const restored = loadDraft();
   if (!restored) {
     state.catalog = emptyCatalog();
     state.manifests = Object.create(null);
     state.sources = Object.create(null);
+    state.news = emptyNewsFeed();
+    state.newsDirty = false;
     state.selectedId = "";
   }
   renderModrinthHits();
