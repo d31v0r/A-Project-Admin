@@ -11,10 +11,6 @@ const CURSEFORGE_API = "https://api.curseforge.com/v1";
 const CURSEFORGE_GAME_ID = 432;
 const CURSEFORGE_LOADERS = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 };
 const PENDING_SHA = "pending";
-const FETCH_CACHE_HEADERS = {
-  "Cache-Control": "no-cache, no-store, must-revalidate",
-  Pragma: "no-cache",
-};
 
 const state = {
   catalog: emptyCatalog(),
@@ -1093,15 +1089,10 @@ function clearDraftStorage() {
 }
 
 async function fetchJson(url, init = {}) {
-  const { headers: initHeaders, cache: _ignoredCache, ...rest } = init;
-  const headers = new Headers(initHeaders || {});
-  for (const [key, value] of Object.entries(FETCH_CACHE_HEADERS)) {
-    if (!headers.has(key)) headers.set(key, value);
-  }
+  const { cache: _ignoredCache, ...rest } = init;
   const response = await fetch(withCacheBust(url), {
     ...rest,
     cache: "no-store",
-    headers,
   });
   if (!response.ok) {
     let detail = "";
@@ -1123,10 +1114,7 @@ async function missingSignatureLabel(url) {
     label = sigUrl;
   }
   try {
-    const response = await fetch(withCacheBust(sigUrl), {
-      cache: "no-store",
-      headers: FETCH_CACHE_HEADERS,
-    });
+    const response = await fetch(withCacheBust(sigUrl), { cache: "no-store" });
     if (!response.ok) return label;
     const body = (await response.text()).trim();
     if (!body) return label;
