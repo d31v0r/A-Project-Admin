@@ -206,6 +206,9 @@ test("admin UI wires news feed editor and pack export", () => {
   assert.match(source, /function withCacheBust\b/);
   assert.match(source, /clearDraftStorage/);
   assert.match(source, /_ts/);
+  assert.doesNotMatch(source, /FETCH_CACHE_HEADERS/);
+  assert.doesNotMatch(source, /headers:\s*FETCH_CACHE_HEADERS/);
+  assert.doesNotMatch(source, /["']Cache-Control["']\s*:/);
 });
 
 test("admin assets are cache-busted in index.html", () => {
