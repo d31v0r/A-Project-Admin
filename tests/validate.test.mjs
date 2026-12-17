@@ -205,6 +205,9 @@ test("admin UI wires news feed editor and pack export", () => {
   assert.doesNotMatch(source, /const MAX_NEWS_ITEMS/);
   assert.match(source, /function withCacheBust\b/);
   assert.match(source, /clearDraftStorage/);
+  assert.match(source, /purgeLegacyDrafts/);
+  assert.match(source, /a-project-admin-draft-v6/);
+  assert.match(source, /void importFromRemote\(\)/);
   assert.match(source, /_ts/);
   assert.doesNotMatch(source, /FETCH_CACHE_HEADERS/);
   assert.doesNotMatch(source, /headers:\s*FETCH_CACHE_HEADERS/);

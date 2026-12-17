@@ -1,5 +1,6 @@
-const DRAFT_KEY = "a-project-admin-draft-v5";
+const DRAFT_KEY = "a-project-admin-draft-v6";
 const DRAFT_KEYS_LEGACY = [
+  "a-project-admin-draft-v5",
   "a-project-admin-draft-v4",
   "a-project-admin-draft-v3",
   "a-project-admin-draft-v2",
@@ -279,10 +280,7 @@ function saveDraft() {
 }
 
 function loadDraft() {
-  const raw = localStorage.getItem(DRAFT_KEY)
-    || localStorage.getItem("a-project-admin-draft-v4")
-    || localStorage.getItem("a-project-admin-draft-v3")
-    || localStorage.getItem("a-project-admin-draft-v2");
+  const raw = localStorage.getItem(DRAFT_KEY);
   if (!raw) return false;
   try {
     const payload = JSON.parse(raw);
@@ -1085,6 +1083,10 @@ function withCacheBust(url) {
 
 function clearDraftStorage() {
   localStorage.removeItem(DRAFT_KEY);
+  for (const key of DRAFT_KEYS_LEGACY) localStorage.removeItem(key);
+}
+
+function purgeLegacyDrafts() {
   for (const key of DRAFT_KEYS_LEGACY) localStorage.removeItem(key);
 }
 
@@ -1981,6 +1983,7 @@ function boot() {
   setMainTab("builds");
   setBuildTab("info");
   loadCurseForgeKey();
+  purgeLegacyDrafts();
   const restored = loadDraft();
   if (!restored) {
     state.catalog = emptyCatalog();
@@ -1993,7 +1996,8 @@ function boot() {
   renderModrinthHits();
   renderCurseForgeHits();
   renderAll();
-  setStatus(restored ? "Черновик восстановлен" : "Готово", restored ? "localStorage" : "");
+  setStatus("Обновляем…", "GitHub");
+  void importFromRemote();
 }
 
 boot();
